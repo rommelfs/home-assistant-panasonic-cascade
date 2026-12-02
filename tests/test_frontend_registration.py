@@ -71,23 +71,26 @@ class FrontendRegistrationTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(yaml.async_items(),[{'url':'/local/yaml.js','type':'module'}])
             await hass.async_stop()
 
-    async def test_card_registration_precedes_controller_and_platform_setup(self):
+    async def test_card_registration_precedes_setup_without_dashboard_mutation(self):
         order=[]
-        hass=Mock(); entry=SimpleNamespace(data={},options={},async_on_unload=Mock(),add_update_listener=Mock())
+        hass=Mock(); hass.data={}
+        entry=SimpleNamespace(data={},options={},async_on_unload=Mock(),add_update_listener=Mock())
         hass.config_entries.async_forward_entry_setups=AsyncMock(side_effect=lambda *args:order.append('platforms'))
         coordinator=SimpleNamespace(all_data={},async_config_entry_first_refresh=AsyncMock(side_effect=lambda:order.append('refresh')))
         with patch.object(integration,'async_setup_frontend',new=AsyncMock(side_effect=lambda *args:order.append('frontend'))), \
              patch.object(integration,'async_get_clientsession'),patch.object(integration,'CascadeClient'), \
              patch.object(integration,'async_setup_charge',new=AsyncMock()), \
+             patch.object(integration,'setup_sources',new=AsyncMock()), \
              patch.object(integration,'CascadeCoordinator',return_value=coordinator), \
              patch.object(integration,'async_apply_dhw_visibility',new=AsyncMock()), \
-             patch.object(integration,'async_register_dashboard_service'),patch.object(integration,'async_call_later') as later, \
-             patch.object(integration,'async_refresh_starts_tables',new=AsyncMock()) as refresh:
+             patch.object(integration,'async_disable_unverified_controls',new=AsyncMock()), \
+             patch.object(integration,'async_register_dashboard_service'), \
+             patch('homeassistant.helpers.start.async_at_started') as started, \
+             patch('homeassistant.helpers.event.async_call_later') as later:
             await integration.async_setup_entry(hass,entry)
-            await later.call_args.args[2](None)
         self.assertEqual(order,['frontend','refresh','platforms'])
-        self.assertEqual(later.call_args.args[1],15)
-        refresh.assert_awaited_once_with(hass)
+        started.assert_not_called(); later.assert_not_called()
+
 
     async def test_http_file_is_served_before_frontend_ready_and_registration_retries_at_started(self):
         from aiohttp.test_utils import TestClient, TestServer

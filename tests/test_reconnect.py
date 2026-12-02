@@ -22,8 +22,11 @@ class ReconnectCoordinatorTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_control_connection_error_does_not_replay_or_start_reauth(self):
         coordinator=controls.coordinator()
+        from test_buffer_offset import live_offset
+        coordinator.data={'point':live_offset()}
+        coordinator.client.read_point=AsyncMock(return_value=live_offset())
         coordinator.client.set_default=AsyncMock(side_effect=ApiError('Controller connection failed'))
-        with self.assertRaises(HomeAssistantError):await coordinator.write('point','On/Off')
+        with self.assertRaises(HomeAssistantError):await coordinator.write('point',5)
         coordinator.client.set_default.assert_awaited_once()
         coordinator.entry.async_start_reauth.assert_not_called()
         coordinator.async_request_refresh.assert_not_awaited()

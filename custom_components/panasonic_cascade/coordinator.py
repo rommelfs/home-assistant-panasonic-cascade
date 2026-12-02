@@ -7,7 +7,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import ApiError, AuthError
-from .model import zone1_value, visible_data, is_buffer_offset, validate_buffer_offset
+from .model import zone1_value, visible_data, is_buffer_offset, validate_buffer_offset, control_kind
 
 LOGGER = logging.getLogger(__name__)
 
@@ -44,6 +44,8 @@ class CascadeCoordinator(DataUpdateCoordinator):
             raise HomeAssistantError("Controller data is unavailable")
         try:
             row = self.data[ident]
+            if zone1 or control_kind(row) is None:
+                raise ValueError("This control has not been verified on hardware and is unavailable")
             if is_buffer_offset(row):
                 if getattr(getattr(self, "buffer_charge", None), "lease", None):
                     raise ValueError("Stop PV buffer charging and resolve pending restoration before changing the offset")

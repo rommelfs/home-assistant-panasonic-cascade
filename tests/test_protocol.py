@@ -57,7 +57,7 @@ class ProtocolTest(unittest.TestCase):
 
     def test_control_allowlist_and_bounds(self):
         point = {"writable": zinc.MARKER, "kind": "Number", "unit": "°C", "actions": "pointSetDef($self,$val)", "bufferModelId": "_equip:buffer_point:zone1WaterTemperatureHotSetpoint", "minVal": zinc.Number(25, "°C"), "maxVal": zinc.Number(50, "°C")}
-        self.assertEqual(model.control_kind(point), "number")
+        self.assertIsNone(model.control_kind(point))
         self.assertEqual(model.bounds(point), (25, 50))
         point["bacnetServerReadOnly"] = zinc.MARKER
         self.assertIsNone(model.control_kind(point))

@@ -16,7 +16,6 @@ from .const import DOMAIN
 from .api import ApiError, AuthError
 from .model import bounds, is_buffer_offset, model_key, validate_buffer_offset
 from .zinc import value
-from .temperature_reports import TemperatureReports
 from .calculated import watts
 from .charge_policy import initial_target, next_target, STAGE_INTERVAL, UP_CONFIRM, DOWN_CONFIRM
 
@@ -46,7 +45,7 @@ def finite(raw):
     return result
 
 
-def measurements(hass, options, now, *, unmonitored_test=False, temperature_sample=None, allow_grid_grace=False):
+def measurements(hass, options, now, *, unmonitored_test=False, allow_grid_grace=False):
     """Normalize explicit signed sources; unknown/stale data never become zero."""
     result = {}
     for key in SOURCE_KEYS:
@@ -60,8 +59,6 @@ def measurements(hass, options, now, *, unmonitored_test=False, temperature_samp
         raw = state.state
         unit = state.attributes.get('unit_of_measurement')
         stamp = reported.timestamp()
-        if key == 'temperature' and temperature_sample is not None:
-            raw, stamp, unit = temperature_sample
         age = now - stamp
         if age < -5 or age > options['pv_charge_max_age_s']:
             raise ValueError(f'Stale {key} measurement')
@@ -126,7 +123,6 @@ class BufferCharge:
         self.deadline_cancel = None
         self.closed = False
         self.tick_pending = False
-        self.temperature_reports = TemperatureReports(self.hass, self.request_tick, clock)
         # Share the lock with all ordinary Set Default operations.
         self.lock = coordinator._write_lock
 
@@ -199,11 +195,10 @@ class BufferCharge:
     def readings(self):
         # A test option may not weaken an existing normal charge's guards.
         testing = self.unmonitored_test and (self.lease is None or self.lease.get('temperature_unmonitored_test') is True)
-        sample = None if testing else self.temperature_reports.sample(self.options.get('pv_charge_temperature_sensor'))
         options = self.options
         if (self.lease or {}).get('adaptive') or (not self.lease and options['pv_charge_adaptive'] and options['pv_charge_auto']):
             options['pv_charge_max_c'] = min(65, finite(options['pv_charge_max_c']))
-        return measurements(self.hass, options, self.clock(), unmonitored_test=testing, temperature_sample=sample,
+        return measurements(self.hass, options, self.clock(), unmonitored_test=testing,
                             allow_grid_grace=self.grid_grace_active)
 
     def point(self):
@@ -611,7 +606,6 @@ class BufferCharge:
 
     async def async_close(self):
         self.closed = True
-        self.temperature_reports.shutdown()
         for unsub in self.unsub:
             unsub()
         self.unsub.clear()

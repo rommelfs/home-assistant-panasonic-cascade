@@ -107,7 +107,7 @@ The WP overview shows a prominent **PV-Pufferladung aktiv** card during a confir
 
 This band records the integration's charge permission, not physical compressor activity. It becomes unknown when restoration or controller feedback is uncertain. Actual compressor/cycling graphs stay in **Laufzeiten & Taktung**. History begins after installation and requires Recorder to include the charge binary sensor. Previous controller operation cannot be reconstructed as PV charge history.
 
-Recognized integration-generated dashboards are upgraded with a backup and retain existing energy/runtime/custom cards. For other storage dashboards, use `panasonic_cascade.populate_dashboard` with `url_path` and `update: true`; do not enable replacement. Status, start/stop buttons and detailed values are also available under **Einstellungen**. The status exposes baseline/requested/effective offset, zone target, buffer target, actual buffer temperature, configured limit, expiry, remaining minutes and restoration faults.
+Dashboard updates require an explicit admin action and save a backup first. For any storage dashboard, use `panasonic_cascade.populate_dashboard` with `url_path` and `update: true`; do not enable replacement. Status, start/stop buttons and detailed values are also available under **Einstellungen**. The status exposes baseline/requested/effective offset, zone target, buffer target, actual buffer temperature, configured limit, expiry, remaining minutes and restoration faults.
 
 ## Restoration and external changes
 
@@ -125,7 +125,20 @@ Protocol, HA entity/configuration/service tests and fault-injection tests simula
 
 ### ESPHome temperature report freshness
 
-Since 0.12.1, matching real packets from the configured ESPHome temperature sensor count even when HA suppresses identical sensor states. The existing connection is observed without reading/replaying its cache or modifying the source entity. The first possible subscription snapshot is ignored. Silence, missing/invalid measurements and disconnection still block charging; no freshness limit is increased. Status attributes show the native packet count and report age. Other source platforms continue to use HA `last_reported`. Firmware that does not publish regular temperature samples still needs its own reporting configuration corrected.
+From 0.18.3, temperature freshness uses Home Assistant's public state timestamps (`last_reported`, with `last_updated` as a compatibility fallback), just like the other measurements. The integration does not access ESPHome's private entities, clients or API connection.
+
+For an ESPHome buffer probe, add `force_update: true` to the existing temperature sensor definition, retain its normal regular reporting interval, and install the updated ESPHome configuration. For example:
+
+```yaml
+sensor:
+  - platform: dallas_temp
+    address: 0x1234567890abcdef  # Replace with your actual probe address.
+    name: Buffer temperature
+    update_interval: 15s
+    force_update: true
+```
+
+Use your existing sensor platform and wiring; the Dallas example is illustrative. Ensure no sensor filter suppresses reports beyond the configured maximum age (60 seconds by default). With `force_update: true`, identical temperatures reach Home Assistant and refresh the timestamp. Verify this in Home Assistant before enabling automatic charging. A source that stops reporting, becomes unavailable, returns invalid units or reaches the temperature limit still blocks or stops charging and triggers offset restoration. Reading a cached state never refreshes its age. The removed native packet-count/report-age attributes are no longer exposed.
 
 
 ## Adaptive automatic PV targets (0.15.0)

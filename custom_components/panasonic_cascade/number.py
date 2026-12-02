@@ -1,4 +1,4 @@
-"""Opt-in bounded temperature setpoints and heating-curve defaults."""
+"""Opt-in hardware-observed cascade buffer offset."""
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
 
 from .entity import CascadeEntity

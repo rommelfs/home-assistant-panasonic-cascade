@@ -24,13 +24,13 @@ class SeasonalDisplayTest(unittest.IsolatedAsyncioTestCase):
                 await visibility.async_apply_mode_visibility(hass, entry, points)
                 self.assertEqual(registry.entities['sensor.dhw_curVal'].hidden_by, er.RegistryEntryHider.INTEGRATION)
                 self.assertIsNone(registry.entities['sensor.dhw_curVal'].disabled_by)
-                self.assertNotIn('sensor.dhw_curVal', str(await target.async_load(False)))
+                self.assertEqual(await target.async_load(False), original)
                 # Repeat/reload, then switch to cooling: heating curve must disappear.
                 await visibility.async_apply_mode_visibility(hass, entry, points)
                 entry.options['display_mode'] = 'cool'
                 await visibility.async_apply_mode_visibility(hass, entry, points)
                 self.assertIsNone(registry.entities['sensor.dhw_curVal'].hidden_by)
-                self.assertNotIn('sensor.buffer_curVal', str(await target.async_load(False)))
+                self.assertEqual(await target.async_load(False), original)
                 self.assertIn('sensor.dhw_curVal', str(await target.async_load(False)))
                 entry.options['display_mode'] = 'both'
                 await visibility.async_apply_mode_visibility(hass, entry, points)

@@ -74,30 +74,29 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
     async def test_out_of_range_or_invalid_writes_never_transmit(self):
         s = Session()
         c = client(s)
-        for v in (19, 56, float('nan'), float('inf'), True, '40;deleteAll()'):
+        for v in (-1, 11, float('nan'), float('inf'), True, '40;deleteAll()'):
             with self.assertRaises(ValueError):
                 await c.set_default(number_point(), v)
         self.assertEqual(s.calls, [])
 
     async def test_temperature_default_has_unit_and_no_override(self):
         s = Session()
-        await client(s).set_default(number_point(), 40)
+        row=number_point(); row['bufferModelId']='_equip:buffer_point:tBufferTank'
+        await client(s).set_default(row, 5)
         expression = zinc.parse_grids(s.calls[0][1]['data'].decode())[0][0]['expr']
-        self.assertEqual(expression, 'pointSetDef(@p:demo:r:a, 40°C)')
+        self.assertEqual(expression, 'pointSetDef(@p:demo:r:a, 5°C)')
 
-    async def test_bool_enum_and_bad_reference_writes(self):
-        s = Session([Response(), Response()]); c = client(s)
-        r = {"id": zinc.Ref("p:demo:r:a"), "writable": zinc.MARKER, "kind": "Bool", "actions": "pointSetDef($self,$val)", "siteModelId": "_site:sgReady"}
-        await c.set_default(r, False)
-        self.assertIn('false', zinc.parse_grids(s.calls[0][1]['data'].decode())[0][0]['expr'])
-        r.update(kind='Str', siteModelId='_site:quietModeRequest', enum='Off,Level 1')
-        await c.set_default(r, 'Level 1')
-        with self.assertRaises(ValueError):
-            await c.set_default(r, 'Level 1"); deleteAll()')
-        r['id'] = zinc.Ref('bad)')
-        with self.assertRaises(ValueError):
-            await c.set_default(r, 'Off')
-        self.assertEqual(len(s.calls), 2)
+    async def test_unverified_controls_never_reach_transport(self):
+        s=Session(); c=client(s)
+        rows=[(number_point(),40)]
+        for model,kind,target in [('sgReady','Bool',False),('stopRun','Bool',True),('quietModeRequest','Str','Off'),('bufferMode','Str','Heat'),('zone1Zone2OnOffSetpoint','Str','On/On'),('tankWaterTempSpBeforeSgReady','Number',50),('zone1WaterTemperatureColdSetpoint','Number',15)]:
+            rows.append(({'id':zinc.Ref('p:demo:r:a'),'writable':zinc.MARKER,'kind':kind,'actions':'pointSetDef($self,$val)','bufferModelId':'_equip:buffer_point:'+model,'unit':'°C','enum':'Off,Heat,On/On'},target))
+        for row,target in rows:
+            with self.subTest(model=row['bufferModelId']):
+                with self.assertRaisesRegex(ValueError,'not supported'):
+                    await c.set_default(row,target)
+        self.assertEqual(s.calls,[])
+
 
     async def test_power_summary_preserves_kw(self):
         s = Session([Response(200, 'ver:"3.0"\nid,point,kind,curVal\n@p:demo:r:t,M,"Number",31°C\n'), Response(200, 'ver:"3.0"\nval\n13.628kW\n'), Response(200, 'ver:"3.0"\nval\n4.111kW\n'), Response(403)])

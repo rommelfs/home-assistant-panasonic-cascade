@@ -2,7 +2,7 @@
 
 Experimental custom integration for the local FIN/Haystack API used by the Panasonic Cascade Control web interface (`panCascadeControlExt`).
 
-The integration provides username/password authentication, project and installation selection, sensors, optional controls, dashboards, and alarm notifications. Version **0.11.0** adds opt-in temporary PV buffer charging with persisted restoration, measurement guards, optional automatic start and dashboard history. Fixed-offset mode remains 0–10 °C; its stop limit is not an absolute buffer target. Version **0.15.0** adds explicitly enabled adaptive automatic PV targets from 45 to 65 °C, using buffer offsets up to the reference-installation-tested 31 degrees. This exceeds advertised metadata and has no manufacturer approval; see the adaptive policy below. Automatic session recovery, the curve-loading fix and configurable 200 W cycling estimates remain available. Version **0.11.1** adds an explicitly selected manual hardware test without a buffer sensor, limited to five minutes and at most 2 °C additional offset; temperature cutoff is absent in this test. Version **0.12.0** adds optional heat-pump priority using PV power currently absorbed by battery charging, with a configurable battery reserve (default 1,000 W). This reactive offset policy cannot guarantee an exact battery charge rate. Version **0.12.1** also recognizes genuine repeated ESPHome temperature packets so unchanged readings do not incorrectly expire. Version **0.13.0** adds continuous automatic charging with renewal before expiry, a minimum request hold and a persisted automatic restart cooldown. These timers concern the heating request, not guaranteed compressor runtime. Automatic offset application and genuine temperature feedback have been observed on the reference installation; compressor operation and the new continuous-charge policy still require field verification.
+The integration provides username/password authentication, project and installation selection, sensors, optional controls, dashboards, and alarm notifications. Version **0.11.0** adds opt-in temporary PV buffer charging with persisted restoration, measurement guards, optional automatic start and dashboard history. Fixed-offset mode remains 0–10 °C; its stop limit is not an absolute buffer target. Version **0.15.0** adds explicitly enabled adaptive automatic PV targets from 45 to 65 °C, using buffer offsets up to the reference-installation-tested 31 degrees. This exceeds advertised metadata and has no manufacturer approval; see the adaptive policy below. Automatic session recovery, the curve-loading fix and configurable 200 W cycling estimates remain available. Version **0.11.1** adds an explicitly selected manual hardware test without a buffer sensor, limited to five minutes and at most 2 °C additional offset; temperature cutoff is absent in this test. Version **0.12.0** adds optional heat-pump priority using PV power currently absorbed by battery charging, with a configurable battery reserve (default 1,000 W). This reactive offset policy cannot guarantee an exact battery charge rate. From **0.18.3**, ESPHome buffer sensors must use `force_update: true` and regular reports; temperature freshness uses Home Assistant state timestamps. Version **0.13.0** adds continuous automatic charging with renewal before expiry, a minimum request hold and a persisted automatic restart cooldown. These timers concern the heating request, not guaranteed compressor runtime. Automatic offset application and genuine temperature feedback have been observed on the reference installation; compressor operation and the new continuous-charge policy still require field verification.
 
 Version **0.14.0** adds labelled, read-only PV/grid/battery attribution for all heat pumps, with current power, persistent kWh totals, local-calendar day/week/month/year counters and charts. This is an estimate from the household power mix, not direct provenance metering; battery origin is kept separate. See [electricity-source accounting](docs/electricity-sources.md).
 
@@ -123,35 +123,21 @@ The option hides exclusively domestic-hot-water tank values and controls, steril
 
 Existing domestic-hot-water entities are disabled and hidden internally to preserve their IDs and user-assigned names. They remain discoverable as disabled entries in Home Assistant's full entity registry. New domestic-hot-water entities are not created while the option is disabled.
 
-Existing native dashboard cards are cleaned of matching entity references; cards containing only domestic-hot-water entities are removed. Re-enabling the option restores previously hidden entities and dashboards that have remained unchanged. Entities disabled by the user remain disabled. If a dashboard is edited or regenerated in the meantime, it is not overwritten on re-enabling; regenerate the Cascade dashboard if required. YAML dashboards and custom cards with their own data formats may need manual adjustment.
+Visibility options change the entity registry only. Existing dashboards are never pruned or restored automatically. Entities disabled by the user remain disabled. To change generated dashboard content, explicitly run `populate_dashboard` with `update: true`, or edit the cards yourself. Historical visibility backups are retained without writing them back into dashboards.
 
-## Optional controls and Zone 1 switching
+## Optional buffer offset control
 
-Open **Configure**, enable the experimental controls option, and save. Controls are disabled by default. The supported point models are listed below. The buffer offset is an experimental addition identified from the controller UI and manual; its write behavior has not yet been verified on hardware.
+Enable the buffer controls option in **Configure** to expose **Puffer · Zonenversatz (dauerhaft)**. Controls remain disabled by default. From 0.18.3, the only writable FIN model is the cascade buffer's `tBufferTank` (`_equip:buffer_point:tBufferTank`). A heat-pump temperature reading with the same leaf name is never writable.
 
-| Control | FIN model |
-| --- | --- |
-| Enable SG Ready | `sgReady` |
-| Disable domestic hot water | `stopRun` (`true` means disabled) |
-| Quiet mode | `quietModeRequest` |
-| Buffer operating mode | `bufferMode` |
-| Zone 1/2 on/off selection | `zone1Zone2OnOffSetpoint` |
-| Zone 1 heating water setpoint | `zone1WaterTemperatureHotSetpoint` |
-| Zone 1 cooling water setpoint | `zone1WaterTemperatureColdSetpoint` |
-| Domestic-hot-water setpoint | `tankWaterTempSpBeforeSgReady` |
-| Zone 1 heating curve: max. water | `compensationCurveHeatZone1MaxTemperature` |
-| Zone 1 heating curve: min. water | `compensationCurveHeatZone1MinTemperature` |
-| Zone 1 heating curve: max. outdoor | `compensationCurveHeatZone1OutdoorAirMaxTemperature` |
-| Zone 1 heating curve: min. outdoor | `compensationCurveHeatZone1OutdoorAirMinTemperature` |
-| Cascade buffer offset relative to zones | `tBufferTank` (buffer record only) |
+The reference P-SMART EDGE v5.1 installation has documented buffer-offset application and controller target feedback, including a brief adaptive probe up to a 31-degree offset and a calculated 65 °C buffer target. This confirms that specific Set Default path on that installation; it does not establish manufacturer approval, sustained high-temperature operation, or compatibility with other models/firmware. See [hardware evidence and limits](docs/tested-installations.md#what-has-and-has-not-been-verified).
 
-Controls use only the **`pointSetDef` / Set Default** action advertised in point metadata. General switches, selectors, and temperature controls display `writeDef`, the default being edited. Separate point sensors display `curVal`, the currently effective value. Schedules and manual overrides can make these values differ. The integration does not create manual or emergency overrides.
+The persistent manual control remains within **0–10 degrees**, narrowed by live metadata, and sends `pointSetDef` with its °C unit. It checks fresh effective/default values and refuses active overrides or an unresolved PV charge lease. Schedules/manual overrides may take precedence. Temporary PV charging uses the same buffer point with its existing feedback, expiry and restoration guards.
 
-Temperature limits are conservative: **20–55 °C** for heating, **5–25 °C** for cooling, and **40–60 °C** for domestic hot water. The four heating-curve controls use the captured limits: **20–75 °C** for water endpoints and **−20 to +15 °C** for outdoor endpoints. Tighter controller limits take precedence; water-temperature limits do not restrict the outdoor axis. Numeric setpoints are sent with their °C unit. Sterilization triggers, emergency actions, and arbitrary FIN expressions are not exposed as controls. Actual control availability also depends on server metadata and write permissions.
+**Removed in 0.18.3:** SG Ready, domestic-hot-water enable/setpoint, quiet mode, buffer operating mode, Zone 1/2 switching, heating/cooling setpoints and heating-curve writes. These commands had automated protocol tests but no documented hardware confirmation. Their old control entities are disabled and hidden on upgrade; IDs and recorded history are retained. Sensor readings remain available. Change those settings in the controller's own interface.
 
 ### Compact dashboard (0.16.0)
 
-The first tab is **At-a-glance**: current WP running estimates, aggregate electrical consumption, PV buffer permission and alarms. Detailed controls/heating curves, temperatures, PV history and diagnostics have their own tabs. Energy retains current power/COP and a compact day/week/month/year/source balance; five labelled buttons open hourly through yearly consumption charts. The runtime tab retains absolute daily starts and the on/off band. Existing generated dashboards migrate after startup with a backup; personal cards move intact to **Eigene Karten**. See [release and migration details](docs/releases/v0.16.0.md).
+The first tab is **At-a-glance**: current WP running estimates, aggregate electrical consumption, PV buffer permission and alarms. Detailed controls/heating curves, temperatures, PV history and diagnostics have their own tabs. Energy retains current power/COP and a compact day/week/month/year/source balance; five labelled buttons open hourly through yearly consumption charts. The runtime tab retains absolute daily starts and the on/off band. Dashboard migration requires an explicit `populate_dashboard` action with `update: true`, with a backup first; personal cards move intact to **Eigene Karten** only during that requested update. See [release and migration details](docs/releases/v0.16.0.md).
 
 ### Temporary PV buffer charging
 
@@ -163,11 +149,9 @@ The WP overview prominently displays an active charge or restoration problem and
 
 Read [setup, operation and restoration requirements](docs/pv-buffer-charge.md) before enabling unattended charging. Invalid actual buffer feedback, such as −78 °C, blocks it. Software cannot restore an offset while HA/controller communication is unavailable.
 
-### Zone 1 heating curve and live preview
+### Read-only Zone 1 heating curve
 
-Available since 0.6.0. Enable experimental controls in **Configure** to create four number entities named **Zone 1 – Heizkurve – … – Standardwert**. They are also editable from the device's entity list and through Home Assistant's `number.set_value` action. Existing point sensors remain available and keep their IDs.
-
-Regenerate the integration dashboard after updating:
+The bundled heating-curve card displays the four sensor endpoints and outdoor-temperature readout. Heating-curve number controls have been removed pending hardware verification. Enabling buffer controls does not enable curve editing. Existing custom dashboards are not rewritten; replace old curve `number.*` references with the matching `sensor.*` IDs, or explicitly update your generated Cascade dashboard:
 
 ```yaml
 action: panasonic_cascade.populate_dashboard
@@ -176,33 +160,19 @@ data:
   update: true
 ```
 
-Requires 0.6.1 or later. Use the actual URL path of your dashboard. `update: true` preserves existing cards and adds missing content. The generated overview includes a bundled **Zone 1 heating curve** card whenever all four matching entities are enabled. No third-party chart card is required. The JavaScript module is registered automatically by the integration before controller/platform setup. It is also added to storage-mode dashboard resources as `/panasonic_cascade/heating-curve-0.10.0.js?v=0.10.0&boot=…` (JavaScript module); older/duplicate integration resource entries are updated. The versioned filename avoids reusing an old resource path. The legacy `/panasonic_cascade/heating-curve.js` address continues to serve the same file. HTTP registration no longer waits for the frontend URL manager; missing frontend/resource registration is retried after startup. YAML resource configuration is left unchanged; its fallback module waits for the final HA element registry. Storage dashboards do not also load the card as a global extra module. Restart Home Assistant and fully reload the browser/app after updating. Without controls, the card displays a read-only curve using the sensor values. When the editable curve is present, its four inputs are omitted from the general Controls card; other controls such as zone switching remain.
+The JavaScript resource is registered automatically. The curve is flat beyond the two outdoor endpoints and interpolates linearly between them. It hides when readings are unavailable. It shows controller configuration, not measured water temperature; schedules and overrides may affect effective operation.
 
-Editing the card's four inputs updates the plotted curve **immediately as a local preview**, without waiting for controller polling. **Apply** sends only changed values through the existing number controls. **Discard preview** drops local edits; it does not undo commands already sent. Outside the two outdoor endpoints the curve is flat; between them it interpolates linearly. Endpoint coordinates and pointer/touch readout make the configured water temperature readable along the curve. Changes from elsewhere in Home Assistant update the graph when entity states arrive.
-
-The card blocks missing/out-of-range values and requires the minimum outdoor temperature to be below the maximum and the minimum water temperature not to exceed the maximum. It hides the curve when source values are unavailable. Editing the number entities separately bypasses the card's cross-field checks, so keep the four endpoints consistent when using automations or individual entity controls.
-
-**Apply is not an atomic four-value operation:** individual writes run sequentially. If one fails, earlier values may already have reached the controller; the card reports the failure and retains remaining edits for review. Controller-confirmed entity updates clear pending previews. The curve represents configured defaults, not measured water temperature or a guarantee of the effective operating setpoint. Schedules, overrides, and the controller's selected regulation mode can take precedence. Hardware writes still require live verification.
-
-For a manually maintained dashboard, add this card with your actual entity IDs (enable controls first for `number.*` IDs):
+For your own dashboard, use your actual sensor IDs:
 
 ```yaml
 type: custom:panasonic-cascade-heating-curve
 title: Zone 1 – Heating curve
 entities:
-  water_max: number.your_water_max
-  water_min: number.your_water_min
-  outdoor_max: number.your_outdoor_max
-  outdoor_min: number.your_outdoor_min
+  water_max: sensor.your_water_max
+  water_min: sensor.your_water_min
+  outdoor_max: sensor.your_outdoor_max
+  outdoor_min: sensor.your_outdoor_min
 ```
-
-### Dedicated Zone 1 switch
-
-Available since 0.3.0 when controls are enabled and the controller advertises the shared Zone 1/2 point as writable. The switch displays the currently effective state of Zone 1.
-
-Before switching, the integration rereads the shared value from the selected installation. It changes only the first component, for example `On/On` to `Off/On`, retaining Zone 2 from that fresh read. Integration writes are serialized. Unknown states or effective values that differ from the default prevent the write; check for a schedule or override in the controller interface first.
-
-This switch also uses `pointSetDef`. The protocol cannot atomically exclude a simultaneous change by another operator between the read and write.
 
 ## Dashboard
 
@@ -240,7 +210,7 @@ The power overview prefers the controller's per-unit power summaries and plant t
 
 New **COP aktuell** sensors calculate instantaneous thermal power divided by electrical power from the same controller snapshot for each heat pump and the plant. W and kW are normalized before division. Optional per-unit summary failure permits a complete heating-power pair as a fallback; individual sources from different pairs are never mixed. Missing, invalid or zero electrical input gives no COP; measured zero thermal output with positive electrical input gives zero. This is instantaneous COP, not a seasonal or accumulated-energy efficiency value.
 
-Recognized single-installation storage dashboards containing an integration-owned heating-curve card are upgraded automatically shortly after Cascade platforms load and again after HA startup, with a backup first. Slow unrelated integrations do not block the early attempt. Default live cards and series selections are refreshed while retaining layout, graph durations, unrelated cards and personal row labels. Custom or multi-installation layouts can use `populate_dashboard` with `update: true`. The new versioned curve resource also avoids reusing a cached failed module import; the earlier legacy and 0.7.0 URLs remain available.
+Dashboard configurations are written only when an administrator explicitly runs `populate_dashboard` or `restore_dashboard`. Setup, restarts, reloads and visibility-option changes do not modify any dashboard, including generated dashboards or personal dashboards containing the curve card. Run `populate_dashboard` with `update: true` when you want the new generated content; a backup precedes any change to an existing configuration.
 
 The **Energy** view omits the legacy unavailable “Site Info” energy placeholders while keeping them under **All values**. Valid zero readings remain zero; missing readings are never replaced with zero. Compact labels such as **WP 1 · Heizen · Stromzähler** distinguish electrical consumption from generated thermal energy. It includes electrical and thermal power history, cumulative energy history, and separate **electricity consumption** bar charts for **hourly, daily, weekly, monthly and yearly** intervals. Electricity charts use changes in cumulative electrical-energy counters with long-term statistics; thermal generation and kW power readings are excluded. Existing energy statistics are reused. The available history determines how far each chart is populated; the integration does not reconstruct missing history or sum potentially overlapping series. If no suitable electrical counter exists, the dashboard explains this instead of drawing a misleading chart. These are native [statistics graph cards](https://www.home-assistant.io/dashboards/statistics-graph/).
 
@@ -250,7 +220,7 @@ The **Runtime & cycling** view distinguishes **operating enable** from actual co
 
 The **Einschaltungen pro Tag** table shows absolute counts for today and the previous six local calendar days, reconstructed from the recorded **numeric per-unit total power** with each sample's W/kW units. The existing daily-counter IDs are retained. Repeated above-threshold samples and HA restarts do not add starts; an initial high sample or high sample after a data gap is not counted. Gaps mark a day partial; a star indicates an incomplete minimum count and a dash means no usable data. Today is refreshed from Recorder; closed days are cached until the next day/reload. Changing the threshold recalculates retained days from recorded power. Missing power/Recorder data remains unavailable. The per-unit source must be enabled and included in Recorder; the historical equipment-enable flag is never substituted.
 
-Live rows use short measurement labels; equipment context appears in card headings or concise pump prefixes, for example **WP 1 Heizen · Strom**, **WP 2 · Vorlauf** or simply **Vorlauf** within a WP 2 card. The All values view is read-only and consolidates repeated equipment groups. The overview keeps Zone 1 enable, operating mode and quiet mode; additional setpoints, combined-zone controls and SG Ready move to the **Settings** view. Editable heating-curve inputs appear only in the curve card.
+Live rows use short measurement labels; equipment context appears in card headings or concise pump prefixes, for example **WP 1 Heizen · Strom**, **WP 2 · Vorlauf** or simply **Vorlauf** within a WP 2 card. The All values view is read-only and consolidates repeated equipment groups. The overview and Settings views show available sensors and the verified buffer controls. Unverified zone, mode, SG Ready and heating-curve controls are no longer created.
 
 Default display precision is one decimal for temperatures and kWh, two for kW and COP, and whole numbers for W and runtime hours. Raw sensor states and Recorder measurements retain their original precision.
 
@@ -284,11 +254,11 @@ English release notes are maintained under [docs/releases](docs/releases/). [CHA
 
 ## Validation and limitations
 
-The functional baseline passed **127 Python tests**, including:
+Version **0.18.3** is validated with the full Python regression suite, including:
 
 - Protocol parsing and authentication against a real local aiohttp test server.
 - The real Home Assistant **2026.10.0** configuration-flow classes with a simulated FIN backend.
-- Zone 1 combinations, fresh reads, overrides, concurrent writes, heating-curve boundaries, number discovery, complete binary platform setup with regular Boolean/alarm points and two heat pumps, early frontend/resource registration, actual HTTP delivery before frontend readiness, daily start counting/restart/DST/gap behavior, actual Home Assistant rendering of the seven-day table, safe automatic table insertion, compact labels, and deliberate overview cleanup.
+- Rejection of unverified controls, buffer-offset fresh reads, overrides, concurrent writes, read-only heating curves, number discovery, complete binary platform setup with regular Boolean/alarm points and two heat pumps, early frontend/resource registration, actual HTTP delivery before frontend readiness, daily start counting/restart/DST/gap behavior, actual Home Assistant rendering of the seven-day table, explicit table/dashboard updates, compact labels, and deliberate overview cleanup.
 - Dashboard save/load using native Lovelace storage, non-destructive/idempotent updates, preservation of custom graphs and layouts, backup/restore, failed-backup protection, five electricity-consumption periods, and runtime/energy views while current states are absent.
 - Domestic-hot-water filtering across entity platforms and reversible visibility.
 - Optional batch queries containing individual failures, detail caching, alarm history without user/audit records, energy statistics, missing-temperature handling, and dashboard generation.
@@ -296,7 +266,7 @@ The functional baseline passed **127 Python tests**, including:
 
 The bundled curve also has five Node.js tests for interpolation, preview/write separation, invalid values, error handling, and pending/read-only states, plus Chromium and WebKit interaction and responsive-layout checks in the [frontend workflow](.github/workflows/frontend.yml).
 
-The notification tests did not send messages to a real phone. A complete running Home Assistant entry connected to the controller and hardware write operations still require live verification.
+The notification tests did not send messages to a real phone. Only the documented buffer-offset write/feedback path has hardware evidence. Other write controls have been removed; full authentication/session-renewal behavior and phone delivery still need installation-specific confirmation.
 
 Import and syntax checks were completed for all integration modules. Replay of the original two HAR files covered **192 grids / 308 rows** and **54 unique points**. The nine additional captures covered **3,675 grids / 7,362 rows** and **103 unique point records**. All **18 supplementary queries** were matched to captured responses. The large `defs()` query was excluded because it does not contain operating data.
 

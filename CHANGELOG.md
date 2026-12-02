@@ -1,6 +1,13 @@
 # Changelog
 
-All published versions are experimental prereleases. Full notes are available for each version below.
+Versions 0.18.2 and 0.18.3 are regular releases. Earlier versions were experimental prereleases. Full notes are available for each version below.
+
+## [0.18.3](docs/releases/v0.18.3.md)
+
+- Require explicit admin actions for dashboard writes; preserve personal dashboards on restart.
+- Replace private ESPHome API observation with public state timestamps; document `force_update: true`.
+- Keep the hardware-observed buffer-offset path and remove unverified controls, including heating-curve and Zone 1 writes.
+- Retire old control entities without deleting IDs/history and migrate curve references only during explicit dashboard updates.
 
 ## [0.18.2](docs/releases/v0.18.2.md)
 

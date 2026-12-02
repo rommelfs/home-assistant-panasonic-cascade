@@ -114,7 +114,7 @@ class DhwTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(registry.entities['sensor.cop_curVal'].disabled_by, er.RegistryEntryDisabler.USER)
                 self.assertEqual(registry.entities['sensor.pump_isAvailableTank'].hidden_by, er.RegistryEntryHider.INTEGRATION)
                 self.assertIsNone(registry.entities['sensor.buffer_curVal'].disabled_by)
-                self.assertNotIn('sensor.dhw_curVal', str(await target.async_load(False)))
+                self.assertEqual(await target.async_load(False), original)
                 # Repeat from persisted storage, including controller point disappearing.
                 await visibility.async_apply_dhw_visibility(hass, entry, {'buffer':rows()['buffer']})
                 entry.options['use_dhw'] = True
@@ -159,3 +159,47 @@ class DhwTest(unittest.IsolatedAsyncioTestCase):
         result = await f.async_step_init({'use_dhw':False, 'scan_interval':45, 'enable_controls':True, 'verify_ssl':True})
         self.assertFalse(result['data']['use_dhw'])
         self.assertEqual(result['data']['internal'], 'keep')
+
+
+@unittest.skipIf(model is None, 'Home Assistant required')
+class UpgradeSafetyTest(unittest.IsolatedAsyncioTestCase):
+    async def test_unverified_controls_retired_without_affecting_sensors_buffer_or_other_entries(self):
+        entry=SimpleNamespace(entry_id='entry',unique_id='installation')
+        def entity(ident,domain='number',field='curVal|control',**changes):
+            return SimpleNamespace(entity_id=f'{domain}.{ident}',domain=domain,platform='panasonic_cascade',
+                config_entry_id=changes.get('entry_id','entry'),unique_id=f'installation|{ident}|{field}',
+                disabled_by=changes.get('disabled_by'),hidden_by=None)
+        entities=[entity('curve'),entity('zone','switch','curVal|zone1_control'),entity('quiet','select'),
+                  entity('offset'),entity('temporarily_missing'),entity('curve','sensor','curVal'),
+                  entity('other',entry_id='another-entry'),entity('user_disabled',disabled_by=er.RegistryEntryDisabler.USER)]
+        registry=SimpleNamespace(entities={e.entity_id:e for e in entities})
+        def update(ident,**changes):
+            for key,val in changes.items():setattr(registry.entities[ident],key,val)
+        registry.async_update_entity=Mock(side_effect=update)
+        raw={'curve':{'bufferModelId':'x:compensationCurveHeatZone1MaxTemperature'},
+             'offset':{'bufferModelId':'_equip:buffer_point:tBufferTank'},'user_disabled':{}}
+        with patch.object(visibility.er,'async_get',return_value=registry):
+            await visibility.async_disable_unverified_controls(Mock(),entry,raw)
+            await visibility.async_disable_unverified_controls(Mock(),entry,raw)
+        for ident in ('number.curve','switch.zone','select.quiet'):
+            self.assertEqual(registry.entities[ident].disabled_by,er.RegistryEntryDisabler.INTEGRATION)
+            self.assertEqual(registry.entities[ident].hidden_by,er.RegistryEntryHider.INTEGRATION)
+        for ident in ('number.offset','number.temporarily_missing','sensor.curve','number.other'):
+            self.assertIsNone(registry.entities[ident].disabled_by)
+            self.assertIsNone(registry.entities[ident].hidden_by)
+        self.assertEqual(registry.entities['number.user_disabled'].disabled_by,er.RegistryEntryDisabler.USER)
+
+    async def test_legacy_visibility_backups_do_not_trigger_dashboard_reads_or_writes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            hass,entry,registry,target,original=await DhwTest().fixture(directory)
+            self.addAsyncCleanup(hass.async_stop)
+            from homeassistant.helpers.storage import Store
+            legacy={'entities':{},'dashboards':{'cascade-test':{'before':{'views':[]},'after':original}}}
+            await Store(hass,1,f'panasonic_cascade.dhw_visibility.{entry.entry_id}').async_save(legacy)
+            await Store(hass,1,f'panasonic_cascade.mode_visibility.{entry.entry_id}').async_save({**legacy,'entities':[]})
+            with patch.object(visibility.er,'async_get',return_value=registry),patch.object(target,'async_load',new=AsyncMock()) as load,patch.object(target,'async_save',new=AsyncMock()) as save:
+                for use_dhw,mode in ((False,'heat'),(True,'cool'),(False,'both')):
+                    entry.options={'use_dhw':use_dhw,'display_mode':mode}
+                    await visibility.async_apply_dhw_visibility(hass,entry,rows())
+                    await visibility.async_apply_mode_visibility(hass,entry,rows())
+                load.assert_not_awaited();save.assert_not_awaited()

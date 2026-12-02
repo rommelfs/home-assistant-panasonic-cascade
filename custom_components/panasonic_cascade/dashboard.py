@@ -43,15 +43,15 @@ def heating_curve_cards(entries, entities):
         if not points:
             continue
         groups = {}
-        # Prefer editable defaults; retain a read-only curve when controls are off.
-        for entity in sorted(entities, key=lambda e: e.domain == "number"):
-            if entity.config_entry_id != entry.entry_id or entity.domain not in ("sensor", "number"):
+        # Heating-curve writes have no hardware evidence; always use sensors.
+        for entity in entities:
+            if entity.config_entry_id != entry.entry_id or entity.domain != "sensor":
                 continue
             prefix = entry.unique_id + "|"
             if not entity.unique_id.startswith(prefix):
                 continue
             ident, _, field = entity.unique_id[len(prefix):].partition("|")
-            if ident not in points or field != ("curVal|control" if entity.domain == "number" else "curVal"):
+            if ident not in points or field != "curVal":
                 continue
             key, equipment = points[ident]
             groups.setdefault(equipment, {})[key] = entity.entity_id
@@ -590,9 +590,25 @@ def refresh_generated_cards(config, generated, registry):
             if 'Leistung während des Betriebs' in defaults:defaults.setdefault('Leistungsverlauf',defaults['Leistung während des Betriebs'])
         for card in walk(view):
             if card.get('type') == 'custom:panasonic-cascade-heating-curve':
-                new = next((c for c in source.get('cards', []) if c.get('type') == card['type'] and c.get('entities') == card.get('entities')), None)
-                if new and new.get('outdoor_temperature_entity'):
-                    card['outdoor_temperature_entity'] = new['outdoor_temperature_entity']
+                def curve_identity(candidate):
+                    refs = candidate.get('entities', {})
+                    if not isinstance(refs, dict) or set(refs) != set(CURVE_KEYS.values()):
+                        return None
+                    identity = []
+                    for key, ident in sorted(refs.items()):
+                        entity = registry.entities.get(ident)
+                        if entity is None or entity.platform != DOMAIN:
+                            return None
+                        identity.append((key, entity.config_entry_id, entity.unique_id.removesuffix('|control')))
+                    return identity
+                identity = curve_identity(card)
+                new = next((c for v in generated.get('views', []) for c in walk(v)
+                            if c.get('type') == card['type'] and identity is not None
+                            and curve_identity(c) == identity), None)
+                if new:
+                    card['entities'] = deepcopy(new['entities'])
+                    if new.get('outdoor_temperature_entity'):
+                        card['outdoor_temperature_entity'] = new['outdoor_temperature_entity']
             rows = card.get('entities')
             if not isinstance(rows,list):continue
             ids = [r if isinstance(r,str) else r.get('entity') for r in rows if isinstance(r,(str,dict))]
@@ -637,70 +653,6 @@ async def save_dashboard_backup(hass, url_path, config):
     backups.append({"created_at":datetime.now(UTC).isoformat(), "config":deepcopy(config)})
     saved[url_path] = backups[-5:]
     await store.async_save(saved)
-
-
-async def async_refresh_starts_tables(hass):
-    """Upgrade recognized generated views after startup, backing up before any save."""
-    from homeassistant.components.lovelace.const import LOVELACE_DATA
-    from homeassistant.components.lovelace.dashboard import ConfigNotFound
-    lovelace = hass.data.get(LOVELACE_DATA)
-    if not lovelace:
-        return
-    registry = er.async_get(hass)
-    records = [e for e in registry.entities.values() if e.platform == DOMAIN]
-    running = {(e.config_entry_id,e.unique_id):e.entity_id for e in records if e.domain == 'binary_sensor' and e.unique_id.endswith('|isRunning')}
-    counters = [e for e in records if e.domain == 'sensor' and e.unique_id.endswith('|starts_today') and not e.disabled and not e.hidden]
-    if not counters and not any(e.unique_id.endswith('|pv_buffer_charge') for e in records):
-        return
-    def walk(container):
-        yield container
-        for key in ('cards','sections'):
-            for child in container.get(key,[]):
-                if isinstance(child,dict):yield from walk(child)
-    async with hass.data.setdefault(f'{DOMAIN}.dashboard_lock', asyncio.Lock()):
-        for url_path, target in lovelace.dashboards.items():
-            if target.mode != 'storage':continue
-            try:
-                existing = await target.async_load(False)
-                config = deepcopy(existing)
-                for view in config.get('views',[]):
-                    if view.get('path') != 'runtime' or view.get('type') == 'panel' or view.get('panel'):continue
-                    cards = list(walk(view))
-                    sources = {r if isinstance(r,str) else r.get('entity') for c in cards
-                               if c.get('type') == 'history-graph' and c.get('title') in ('Betrieb und Taktung – 24 Stunden','Betriebsfreigabe – 24 Stunden')
-                               for r in c.get('entities',[]) if isinstance(r,(str,dict))}
-                    selected = [e for e in counters if running.get((e.config_entry_id,e.unique_id[:-len('starts_today')]+'isRunning')) in sources]
-                    if not selected:continue
-                    table = starts_table([{'entity':e.entity_id} for e in sorted(selected,key=lambda e:e.entity_id)])
-                    owned = next((c for c in cards if c.get('type') == 'markdown' and c.get('content','').startswith(TABLE_MARKER)), None)
-                    if owned is not None:
-                        owned['content'] = table['content']
-                    elif any(c.get('title') == table['title'] for c in cards):
-                        continue  # A user-maintained table with this title remains unchanged.
-                    elif view.get('type') == 'sections':
-                        view.setdefault('sections',[]).insert(0,{'type':'grid','cards':[table]})
-                    else:
-                        view.setdefault('cards',[]).insert(0,table)
-                recognized = any(c.get('type')=='custom:panasonic-cascade-heating-curve' and
-                    all(i in registry.entities and registry.entities[i].platform==DOMAIN for i in c.get('entities',{}).values()) and len(c.get('entities',{}))==4
-                    for v in config.get('views',[]) for c in walk(v))
-                owners = {registry.entities[i].config_entry_id for v in config.get('views',[]) for c in walk(v)
-                          if c.get('type')=='custom:panasonic-cascade-heating-curve'
-                          for i in c.get('entities',{}).values() if i in registry.entities}
-                if recognized and len(owners)==1:
-                    generated = build_dashboard(hass,entry_id=next(iter(owners)))
-                    config = refresh_generated_cards(config,generated,registry)
-                    config = merge_dashboard(config,generated)
-                    config = clean_generated_overview(config,hass)
-                    config = organise_dashboard(config,registry)
-                    config = bind_dashboard_paths(config,url_path)
-                if config != existing:
-                    await save_dashboard_backup(hass,url_path,existing)
-                    await target.async_save(config)
-            except ConfigNotFound:
-                continue
-            except (HomeAssistantError,OSError) as err:
-                LOGGER.warning('Could not update daily start table in %s: %s',url_path,err)
 
 
 async def restore_dashboard(hass, url_path):

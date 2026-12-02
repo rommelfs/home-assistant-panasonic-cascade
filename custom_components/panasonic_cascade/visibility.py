@@ -1,15 +1,11 @@
-"""Reversible DHW visibility for registered entities and native dashboards."""
+"""Reversible entity visibility; dashboard writes require explicit admin actions."""
 from copy import deepcopy
-import logging
 
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
-from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN
-from .model import is_dhw, operating_mode
-
-LOGGER = logging.getLogger(__name__)
+from .model import is_dhw, operating_mode, is_buffer_offset
 
 
 def dhw_entity_ids(registry, entry, rows):
@@ -99,34 +95,6 @@ async def async_apply_dhw_visibility(hass, entry, rows):
             if changes:
                 registry.async_update_entity(entity_id, **changes)
 
-    from homeassistant.components.lovelace.const import LOVELACE_DATA
-    from homeassistant.components.lovelace.dashboard import ConfigNotFound
-    lovelace = hass.data.get(LOVELACE_DATA)
-    for path, target in (lovelace.dashboards.items() if lovelace else []):
-        if target.mode != "storage":
-            continue
-        path_key = path if path is not None else "@default"
-        try:
-            current = await target.async_load(False)
-            backup = saved["dashboards"].get(path_key)
-            if use_dhw:
-                if backup and current == backup["after"]:
-                    # Other installations may still have their DHW disabled.
-                    still_hidden = {e.entity_id for e in registry.entities.values()
-                                    if e.platform == DOMAIN and e.hidden_by == er.RegistryEntryHider.INTEGRATION}
-                    await target.async_save(without_dhw(backup["before"], still_hidden))
-                saved["dashboards"].pop(path_key, None)
-            else:
-                filtered = without_dhw(current, hidden)
-                if filtered != current:
-                    # Only restore an unchanged dashboard; preserve later user edits.
-                    original = backup["before"] if backup and current == backup["after"] else current
-                    saved["dashboards"][path_key] = {"before": original, "after": filtered}
-                    await target.async_save(filtered)
-        except ConfigNotFound:
-            continue
-        except HomeAssistantError:
-            LOGGER.warning("Could not update DHW visibility for dashboard %s", path)
     await store.async_save(saved)
 
 
@@ -163,27 +131,28 @@ async def async_apply_mode_visibility(hass, entry, rows):
             owned.add(entity_id)
     saved["entities"] = sorted(owned)
     saved["mode"] = mode
-    from homeassistant.components.lovelace.const import LOVELACE_DATA
-    from homeassistant.components.lovelace.dashboard import ConfigNotFound
-    lovelace = hass.data.get(LOVELACE_DATA)
-    for path, target in (lovelace.dashboards.items() if lovelace else []):
-        if target.mode != "storage":
-            continue
-        key = path if path is not None else "@default"
-        try:
-            current = await target.async_load(False)
-            backup = saved["dashboards"].get(key)
-            base = backup["before"] if backup and current == backup["after"] else current
-            # Respect DHW and seasonal filtering from other installations too.
-            all_hidden = {e.entity_id for e in registry.entities.values()
-                          if e.platform == DOMAIN and e.hidden_by == er.RegistryEntryHider.INTEGRATION}
-            filtered = without_dhw(base, all_hidden)
-            if filtered != current:
-                saved["dashboards"][key] = {"before": base, "after": filtered}
-                await store.async_save(saved)
-                await target.async_save(filtered)
-        except ConfigNotFound:
-            continue
-        except HomeAssistantError:
-            LOGGER.warning("Could not update seasonal visibility for dashboard %s", path)
     await store.async_save(saved)
+
+
+async def async_disable_unverified_controls(hass, entry, rows):
+    """Retain registry IDs but disable unsupported controls from earlier versions."""
+    registry = er.async_get(hass)
+    prefix = entry.unique_id + "|"
+    for entity in list(registry.entities.values()):
+        if (entity.platform != DOMAIN or entity.config_entry_id != entry.entry_id
+                or entity.domain not in ("number", "switch", "select")
+                or not entity.unique_id.startswith(prefix)):
+            continue
+        ident, _, field = entity.unique_id[len(prefix):].partition("|")
+        if field not in ("curVal|control", "curVal|zone1_control"):
+            continue
+        # A temporarily absent or read-only buffer point must not be retired.
+        if entity.domain == "number" and (ident not in rows or is_buffer_offset(rows[ident])):
+            continue
+        changes = {}
+        if entity.disabled_by is None:
+            changes["disabled_by"] = er.RegistryEntryDisabler.INTEGRATION
+        if entity.hidden_by is None:
+            changes["hidden_by"] = er.RegistryEntryHider.INTEGRATION
+        if changes:
+            registry.async_update_entity(entity.entity_id, **changes)

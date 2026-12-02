@@ -89,7 +89,7 @@ class DashboardPolishTest(unittest.TestCase):
         merged=controls.dashboard.merge_dashboard(mixed,generated)
         self.assertEqual(merged['views'][0]['cards'][0],custom_graph)
 
-class AutomaticPolishTest(unittest.IsolatedAsyncioTestCase):
+class ExplicitPolishTest(unittest.IsolatedAsyncioTestCase):
     async def test_recognized_dashboard_is_backed_up_refreshed_once_and_preserves_custom_content(self):
         from unittest.mock import AsyncMock
         from homeassistant.components.lovelace.const import LOVELACE_DATA
@@ -105,7 +105,7 @@ class AutomaticPolishTest(unittest.IsolatedAsyncioTestCase):
         target=SimpleNamespace(mode='storage',async_load=AsyncMock(return_value=old),async_save=AsyncMock())
         hass.data={LOVELACE_DATA:SimpleNamespace(dashboards={'cascade':target})}
         with patch.object(controls.dashboard.er,'async_get',return_value=registry),patch.object(controls.dashboard.dr,'async_get',return_value=devices),patch.object(controls.dashboard,'save_dashboard_backup',new=AsyncMock()) as backup:
-            await controls.dashboard.async_refresh_starts_tables(hass)
+            await controls.dashboard.populate_dashboard(hass,'cascade',update=True)
             backup.assert_awaited_once_with(hass,'cascade',old)
             result=target.async_save.call_args.args[0]
             view=result['views'][0]
@@ -118,5 +118,5 @@ class AutomaticPolishTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('sensor.mode_power',str(power))
             target.async_load.return_value=deepcopy(result)
             target.async_save.reset_mock();backup.reset_mock()
-            await controls.dashboard.async_refresh_starts_tables(hass)
+            await controls.dashboard.populate_dashboard(hass,'cascade',update=True)
             target.async_save.assert_not_awaited();backup.assert_not_awaited()

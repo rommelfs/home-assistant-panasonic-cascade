@@ -11,8 +11,6 @@ async def async_setup_entry(hass, entry, async_add_entities):
     if entry.options.get("enable_controls", False):
         c = entry.runtime_data
         entities = [CascadeSwitch(c, i) for i, r in c.data.items() if control_kind(r) == "switch"]
-        entities.extend(CascadeZone1Switch(c, i) for i, r in c.data.items()
-                        if model_key(r) == "zone1Zone2OnOffSetpoint" and control_kind(r) == "select")
         async_add_entities(entities)
 
 

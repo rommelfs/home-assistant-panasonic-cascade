@@ -24,21 +24,17 @@ def point(key):
 
 
 class HeatingCurveProtocolTest(unittest.IsolatedAsyncioTestCase):
-    async def test_all_four_controls_send_celsius_and_reject_bad_values(self):
+    async def test_all_four_unverified_curve_controls_are_read_only(self):
         for key in MODELS:
             with self.subTest(key=key):
-                row = point(key)
-                low, high = (20, 75) if key.startswith('water') else (-20, 15)
-                self.assertEqual(model.control_kind(row), 'number')
-                self.assertEqual(model.bounds(row), (low, high))
-                s = Session([Response(), Response()]); c = client(s)
-                for value in (low, high):
-                    await c.set_default(row, value)
-                    expr = zinc.parse_grids(s.calls[-1][1]['data'].decode())[0][0]['expr']
-                    self.assertEqual(expr, f'pointSetDef(@p:demo:r:a, {value}°C)')
-                for value in (low-1, high+1, True, float('nan'), float('inf'), '42'):
-                    with self.assertRaises(ValueError): await c.set_default(row, value)
-                self.assertEqual(len(s.calls), 2)
+                row=point(key)
+                self.assertIsNone(model.control_kind(row))
+                s=Session(); c=client(s)
+                for value in (20,40,-10):
+                    with self.assertRaisesRegex(ValueError,'not supported'):
+                        await c.set_default(row,value)
+                self.assertEqual(s.calls,[])
+
 
     def test_tighter_limits_and_permissions(self):
         for key in MODELS:
@@ -55,7 +51,7 @@ class HeatingCurveProtocolTest(unittest.IsolatedAsyncioTestCase):
 
 
 try:
-    from test_controls_dashboard import coordinator
+    from test_controls_dashboard import coordinator, HomeAssistantError
     numbers = importlib.import_module('custom_components.panasonic_cascade.number')
     dashboard = importlib.import_module('custom_components.panasonic_cascade.dashboard')
     frontend = importlib.import_module('custom_components.panasonic_cascade.frontend')
@@ -65,24 +61,18 @@ except ImportError:
 
 @unittest.skipIf(numbers is None, 'Home Assistant required')
 class HeatingCurveHATest(unittest.IsolatedAsyncioTestCase):
-    async def test_discovery_opt_in_default_value_and_write(self):
-        c = coordinator(); row = point('outdoor_min')
-        # Use the real package's Zinc types, rather than the isolated protocol package.
-        z = importlib.import_module('custom_components.panasonic_cascade.zinc')
-        row.update(id=z.Ref('p:demo:r:a'), writable=z.MARKER,
-                   minVal=z.Number(-20,'°C'), maxVal=z.Number(15,'°C'),
-                   writeDef=z.Number(-10,'°C'), curVal=z.Number(-5,'°C'))
-        c.data = {'point':row}; c.entry.runtime_data = c; c.write = AsyncMock(); add = Mock()
-        await numbers.async_setup_entry(c.hass, c.entry, add)
-        entity = list(add.call_args[0][0])[0]
-        self.assertIn('Zone 1 · Heizkurve · Min. Außentemperatur', entity.name)
-        self.assertEqual(entity.native_value, -10)
-        self.assertEqual((entity.native_min_value,entity.native_max_value), (-20,15))
-        await entity.async_set_native_value(-12)
-        c.write.assert_awaited_once_with('point', -12)
-        c.entry.options['enable_controls'] = False; add.reset_mock()
-        await numbers.async_setup_entry(c.hass, c.entry, add)
-        add.assert_not_called()
+    async def test_unverified_numbers_are_not_created_even_with_controls_enabled(self):
+        c=coordinator()
+        z=importlib.import_module('custom_components.panasonic_cascade.zinc')
+        c.data={key:{**point(key),'writable':z.MARKER} for key in MODELS}
+        c.entry.runtime_data=c; add=Mock()
+        await numbers.async_setup_entry(c.hass,c.entry,add)
+        self.assertEqual(list(add.call_args.args[0]),[])
+        for ident in c.data:
+            with self.assertRaises(HomeAssistantError):
+                await c.write(ident,40)
+        c.client.set_default.assert_not_awaited()
+
 
     def test_curve_uses_actual_ids_and_never_mixes_installations(self):
         entries = []; entities = []
@@ -102,7 +92,7 @@ class HeatingCurveHATest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(cards),2)
         for i, card in enumerate(cards):
             self.assertEqual(card['outdoor_temperature_entity'], f'sensor.outside_{i}')
-            self.assertEqual(card['entities'], {key:f'number.renamed_{i}_{key}_2' for key in MODELS})
+            self.assertEqual(card['entities'], {key:f'sensor.renamed_{i}_{key}_2' for key in MODELS})
         sensors = [e for e in entities if e.domain=='sensor']
         self.assertTrue(all(e.startswith('sensor.') for e in dashboard.heating_curve_cards(entries,sensors)[0]['entities'].values()))
         # Missing one axis in one installation must not borrow another installation's value.
@@ -119,3 +109,23 @@ class HeatingCurveHATest(unittest.IsolatedAsyncioTestCase):
             add.assert_not_called()
         # Headless installations without the frontend still load core entities.
         await frontend.async_setup_frontend(SimpleNamespace(data={}))
+
+    def test_explicit_curve_update_replaces_only_matching_legacy_number_ids(self):
+        from copy import deepcopy
+        entries=[]; entities={}
+        for domain in ('number','sensor'):
+            for key in MODELS:
+                ident=f'{domain}.renamed_{key}'
+                entities[ident]=SimpleNamespace(entity_id=ident,domain=domain,platform='panasonic_cascade',config_entry_id='one',
+                    unique_id=f'installation|{key}|curVal'+('|control' if domain=='number' else ''))
+        registry=SimpleNamespace(entities=entities)
+        card={'type':'custom:panasonic-cascade-heating-curve','title':'My curve',
+              'entities':{key:f'number.renamed_{key}' for key in MODELS},'custom_option':'keep'}
+        generated={'views':[{'path':'overview','cards':[]},{'path':'settings','cards':[{'type':card['type'],
+            'entities':{key:f'sensor.renamed_{key}' for key in MODELS}}]}]}
+        original={'views':[{'path':'overview','cards':[card]}]}
+        result=dashboard.refresh_generated_cards(deepcopy(original),generated,registry)
+        self.assertEqual(result['views'][0]['cards'][0]['entities'],generated['views'][1]['cards'][0]['entities'])
+        self.assertEqual(result['views'][0]['cards'][0]['title'],'My curve')
+        self.assertEqual(result['views'][0]['cards'][0]['custom_option'],'keep')
+        self.assertTrue(all(i.startswith('number.') for i in original['views'][0]['cards'][0]['entities'].values()))

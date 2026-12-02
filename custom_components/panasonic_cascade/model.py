@@ -63,8 +63,9 @@ def control_kind(row):
     if "pointSetDef(" not in str(row.get("actions", "")):
         return None
     key = model_key(row)
-    # A heat pump also reports tBufferTank. Only the cascade buffer offset is editable.
-    if key == "tBufferTank" and not is_buffer_offset(row):
+    # Only the cascade buffer offset has documented hardware write/feedback evidence.
+    # Advertised metadata alone does not establish that a command works on hardware.
+    if not is_buffer_offset(row):
         return None
     if row.get("kind") == "Bool" and key in BOOL_CONTROLS:
         return "switch"

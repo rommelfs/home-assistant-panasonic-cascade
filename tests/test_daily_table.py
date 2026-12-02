@@ -87,35 +87,39 @@ class DailyTableTest(unittest.IsolatedAsyncioTestCase):
         hass=SimpleNamespace(data={LOVELACE_DATA:SimpleNamespace(dashboards={'cascade':target})})
         return hass,registry,target,original
 
-    async def test_existing_runtime_view_gets_table_automatically_once_with_backup(self):
+    async def test_explicit_update_adds_table_once_with_backup(self):
         hass,registry,target,original=self.fixture()
-        with patch.object(dashboard.er,'async_get',return_value=registry),patch.object(dashboard,'save_dashboard_backup',new=AsyncMock()) as backup:
-            await dashboard.async_refresh_starts_tables(hass)
+        generated={'views':[{'path':'runtime','cards':[dashboard.starts_table([{'entity':'sensor.renamed_starts'}])]}]}
+        with patch.object(dashboard.er,'async_get',return_value=registry), patch.object(dashboard,'build_dashboard',return_value=generated), patch.object(dashboard,'save_dashboard_backup',new=AsyncMock()) as backup:
+            await dashboard.populate_dashboard(hass,'cascade',update=True)
             updated=target.async_save.call_args.args[0]
-            table=updated['views'][0]['cards'][0]
-            self.assertEqual(table['title'],'Einschaltungen pro Tag')
-            self.assertIn('sensor.renamed_starts',table['content'])
-            self.assertEqual(updated['views'][0]['cards'][1:],original['views'][0]['cards'])
+            self.assertIn('sensor.renamed_starts',str(updated))
             self.assertEqual(updated['views'][0]['theme'],'my-theme')
+            self.assertIn(original['views'][0]['cards'][1],updated['views'][0]['cards'])
+            graph=updated['views'][0]['cards'][0]
+            self.assertEqual(graph['hours_to_show'],24)
+            self.assertEqual(graph['entities'],['binary_sensor.renamed_running'])
             backup.assert_awaited_once_with(hass,'cascade',original)
             target.async_load.return_value=deepcopy(updated)
             target.async_save.reset_mock();backup.reset_mock()
-            await dashboard.async_refresh_starts_tables(hass)
+            await dashboard.populate_dashboard(hass,'cascade',update=True)
             target.async_save.assert_not_awaited();backup.assert_not_awaited()
 
-    async def test_custom_table_and_unrelated_runtime_views_are_not_overwritten(self):
+
+    async def test_registering_actions_does_not_read_or_write_personal_dashboards(self):
         hass,registry,target,original=self.fixture()
-        original['views'][0]['cards'].append({'type':'markdown','title':'Einschaltungen pro Tag','content':'My own numbers'})
-        with patch.object(dashboard.er,'async_get',return_value=registry):
-            await dashboard.async_refresh_starts_tables(hass)
-            target.async_save.assert_not_awaited()
-            original['views'][0]['cards'].pop()
-            original['views'][0]['cards'][0]['entities']=['binary_sensor.other_integration']
-            await dashboard.async_refresh_starts_tables(hass)
-            target.async_save.assert_not_awaited()
+        hass.services=SimpleNamespace(has_service=lambda *args:False)
+        original['views'][0]['cards'].append({'type':'custom:panasonic-cascade-heating-curve','entities':{'water_max':'sensor.mine'}})
+        with patch.object(dashboard,'async_register_admin_service'):
+            dashboard.async_register_dashboard_service(hass)
+        target.async_load.assert_not_awaited()
+        target.async_save.assert_not_awaited()
+
 
     async def test_failed_backup_leaves_existing_dashboard_intact(self):
         hass,registry,target,_=self.fixture()
-        with patch.object(dashboard.er,'async_get',return_value=registry),patch.object(dashboard,'save_dashboard_backup',new=AsyncMock(side_effect=OSError('disk full'))),self.assertLogs(dashboard.LOGGER,level='WARNING'):
-            await dashboard.async_refresh_starts_tables(hass)
+        generated={'views':[{'path':'runtime','cards':[dashboard.starts_table([{'entity':'sensor.renamed_starts'}])]}]}
+        with patch.object(dashboard.er,'async_get',return_value=registry),patch.object(dashboard,'build_dashboard',return_value=generated),patch.object(dashboard,'save_dashboard_backup',new=AsyncMock(side_effect=OSError('disk full'))):
+            with self.assertRaises(OSError):
+                await dashboard.populate_dashboard(hass,'cascade',update=True)
         target.async_save.assert_not_awaited()

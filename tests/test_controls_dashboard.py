@@ -59,12 +59,12 @@ class ControlsTest(unittest.IsolatedAsyncioTestCase):
         c.data['point']['curVal'] = None
         self.assertIsNone(entity.is_on)
 
-    def test_all_zone_combinations(self):
-        for raw in ('Off/Off', 'On/Off', 'Off/On', 'On/On'):
-            for enabled in (True, False):
-                target = model.zone1_value(zone(raw), enabled)
-                self.assertEqual(target.split('/')[1], raw.split('/')[1])
-                self.assertEqual(target.split('/')[0], 'On' if enabled else 'Off')
+    def test_all_zone_combinations_are_unavailable(self):
+        for raw in ('Off/Off','On/Off','Off/On','On/On'):
+            for enabled in (True,False):
+                with self.assertRaises(ValueError):
+                    model.zone1_value(zone(raw),enabled)
+
 
     def test_unknown_status_and_overrides_refused(self):
         for changes in ({'curVal':None}, {'curStatus':'fault'}, {'writeDef':'Off/Off'},
@@ -73,13 +73,13 @@ class ControlsTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 model.zone1_value(row, False)
 
-    async def test_fresh_read_preserves_zone2(self):
-        c = coordinator('On/Off')  # Stale cached Zone 2 is Off.
-        c.client.read_point.return_value = zone('On/On')
-        await c.write_zone1('point', False)
-        c.client.read_point.assert_awaited_once_with('point', 'site')
-        self.assertEqual(c.client.set_default.await_args.args[1], 'Off/On')
-        c.async_request_refresh.assert_awaited_once()
+    async def test_old_zone_control_cannot_send_any_command(self):
+        c=coordinator('On/Off')
+        with self.assertRaisesRegex(HomeAssistantError,'not been verified'):
+            await c.write_zone1('point',False)
+        c.client.read_point.assert_not_awaited()
+        c.client.set_default.assert_not_awaited()
+
 
     async def test_disabled_or_bad_state_never_writes(self):
         for situation in ('disabled', 'offline', 'override', 'unknown'):
@@ -92,27 +92,18 @@ class ControlsTest(unittest.IsolatedAsyncioTestCase):
                 await c.write_zone1('point', True)
             c.client.set_default.assert_not_awaited()
 
-    async def test_concurrent_writes_are_serialized(self):
-        c = coordinator()
-        live = zone()
-        events = []
-        async def read(*args):
-            events.append('read'); await asyncio.sleep(0); return live.copy()
-        async def write(row, target):
-            events.append('write'); await asyncio.sleep(0)
-            live.update(curVal=target, writeDef=target)
-        c.client.read_point.side_effect = read
-        c.client.set_default.side_effect = write
-        await asyncio.gather(c.write_zone1('point', False), c.write_zone1('point', True))
-        self.assertEqual(events, ['read', 'write', 'read', 'write'])
-        self.assertEqual(live['curVal'], 'On/On')
+    async def test_concurrent_unverified_writes_are_both_rejected(self):
+        c=coordinator()
+        result=await asyncio.gather(c.write('point','On/Off'),c.write_zone1('point',True),return_exceptions=True)
+        self.assertTrue(all(isinstance(err,HomeAssistantError) for err in result))
+        c.client.set_default.assert_not_awaited()
+
 
     async def test_setup_options_and_new_switch(self):
         c = coordinator(); added = Mock()
         c.entry.runtime_data = c
         await switches.async_setup_entry(c.hass, c.entry, added)
-        self.assertEqual(len(added.call_args.args[0]), 1)
-        self.assertIsInstance(added.call_args.args[0][0], switches.CascadeZone1Switch)
+        self.assertEqual(len(added.call_args.args[0]), 0)
         c.entry.options['enable_controls'] = False
         added.reset_mock()
         await switches.async_setup_entry(c.hass, c.entry, added)
