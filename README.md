@@ -176,7 +176,7 @@ entities:
 
 ## Dashboard
 
-The upcoming dashboard generator separates electrical and thermal power, keeps outdoor temperature on its own chart, and groups flow/return temperatures by heat pump. Water-temperature charts use Home Assistant's 5-minute statistics with a mean line and a translucent **measured minimum–maximum band**. This band shows observed variation, not a confidence interval. Missing statistic intervals remain gaps; energy counters and starts are never interpolated.
+Since **v0.18.4**, the dashboard generator separates electrical and thermal power, keeps outdoor temperature on its own chart, and groups flow/return temperatures by heat pump. Water-temperature charts use Home Assistant's 5-minute statistics with a mean line and a translucent **measured minimum–maximum band**. This band shows observed variation, not a confidence interval. Missing statistic intervals remain gaps; energy counters and starts are never interpolated.
 
 Each heat pump also exposes **Vorlauf − Rücklauf**, the signed outlet-minus-inlet temperature difference in **K**. It uses a complete, unambiguous pair from the same controller snapshot; missing/faulty inputs produce an unknown value. It is not the buffer's ΔT setpoint. Negative values remain visible, including during cooling/defrost. Difference sensors deliberately do not use the absolute-temperature device class, preventing incorrect Celsius/Fahrenheit offset conversion. Their recorded history starts when the new sensors are installed.
 

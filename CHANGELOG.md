@@ -2,7 +2,7 @@
 
 Versions 0.18.2 and 0.18.3 are regular releases. Earlier versions were experimental prereleases. Full notes are available for each version below.
 
-## Unreleased
+## [0.18.4](docs/releases/v0.18.4.md)
 
 - Generate separate electrical/thermal power and smaller temperature panels; keep outdoor temperature out of power charts and normalize W/kW when ApexCharts is already installed.
 - Show water-temperature mean lines with native measured min/max bands and retain genuine statistics gaps.
