@@ -62,7 +62,7 @@ class CascadeSensor(CascadeEntity, SensorEntity):
             self._attr_native_unit_of_measurement = "%" if u == "%RH" else u or None
             self._attr_device_class = UNIT_CLASS.get(u)
             self._attr_suggested_display_precision = {
-                '°C':1,'°F':1,'W':0,'kW':2,'Wh':0,'kWh':1,'h':0,'min':0,'s':0,
+                '°C':1,'°F':1,'K':1,'W':0,'kW':2,'Wh':0,'kWh':1,'h':0,'min':0,'s':0,
                 'Hz':0,'A':1,'V':0,'bar':2,'%':0,'%RH':0,
             }.get(u,2)
             if field in COUNT_FIELDS or ident.endswith((':activeAlarms', ':alarmHistory')) or model_key(row) in ('errorCodeConnected', 'errorCode'):

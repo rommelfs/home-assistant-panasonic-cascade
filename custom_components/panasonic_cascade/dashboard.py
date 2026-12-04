@@ -17,6 +17,7 @@ from .model import name, model_key
 from .labels import compact_label, display_label
 from .zinc import reference
 from .dashboard_layout import organise_dashboard, bind_dashboard_paths, SOURCE_NOTE
+from .dashboard_charts import modernize_dashboard, chart_title, entity_ids as chart_entity_ids
 
 SERVICE = "populate_dashboard"
 LOGGER = logging.getLogger(__name__)
@@ -149,7 +150,7 @@ def build_dashboard(hass, entry_id=None):
             alarms.append(row)
         if entity.domain == "sensor" and not diagnostic and unit in ("W", "kW"):
             power.append(row)
-        if entity.domain == "sensor" and not diagnostic and unit in ("°C", "°F") and not any(
+        if entity.domain == "sensor" and not diagnostic and unit in ("°C", "°F", "K") and not any(
             word in label.casefold() for word in ("setpoint", "soll", "curve", "max", "min")):
             temperatures.append(row)
         if entity.domain == "binary_sensor" and any(
@@ -328,7 +329,12 @@ def build_dashboard(hass, entry_id=None):
     if pv_cards:
         pv_cards.insert(0, {'type':'markdown','content':'Das Band zeigt die bestätigte PV-Ladefreigabe. Unbekannt bedeutet, dass die Wirkung beziehungsweise Rückstellung nicht bestätigt ist. Verdichterlaufzeiten sind separat unter Laufzeiten & Taktung zu finden. Historie beginnt mit der Installation; Recorder muss diese Entitäten aufzeichnen.'})
         config['views'].append({'title':'PV-Pufferladung','path':'pv-buffer','icon':'mdi:solar-power-variant','cards':pv_cards})
-    return organise_dashboard(config, registry, allowed)
+    pressure = [row for rows in groups.values() for row in rows
+                if point_models.get(registry.entities[row['entity']].unique_id) == 'waterPressure']
+    if pressure:
+        config['views'].append({'title':'Wasserdruck', 'path':'wasserdruck', 'icon':'mdi:gauge', 'cards':[
+            {'type':'history-graph', 'title':'Wasserdruck · 24 Stunden', 'hours_to_show':24, 'entities':pressure}]})
+    return modernize_dashboard(hass, organise_dashboard(config, registry, allowed), registry, allowed)
 
 
 def polish_dashboard(hass, config, registry=None):
@@ -369,12 +375,6 @@ def polish_dashboard(hass, config, registry=None):
             powers = next((c['entities'] for c in overview.get('cards',[]) if c.get('title')=='Leistung'),[])
             if powers and view['path']=='energy':
                 view['cards'].insert(0,{'type':'entities','title':'Momentanverbrauch','show_header_toggle':False,'entities':deepcopy(powers)})
-        for card in view.get('cards',[]):
-            if card.get('title') in ('Leistung während des Betriebs','Leistungsverlauf'):
-                overview = next((v for v in config['views'] if v.get('path')=='overview'),{})
-                temperatures = next((c['entities'] for c in overview.get('cards',[]) if c.get('title')=='Aktuelle Temperaturen'),[])
-                outside = [r for r in temperatures if any(t in r.get('name','').casefold() for t in ('aussen','outdoor air temperature'))]
-                card['entities'] += [deepcopy(r) for r in outside if r not in card['entities']]
     overview = next((v for v in config['views'] if v.get('path')=='overview'),{})
     control_card = next((c for c in overview.get('cards',[]) if c.get('title')=='Steuerung'),None)
     if control_card:
@@ -427,6 +427,8 @@ def merge_dashboard(existing, generated):
             yield from walk(container["card"])
 
     def identity(card):
+        if card.get('type') == 'custom:apexcharts-card':
+            return (card['type'], chart_title(card), tuple(sorted(chart_entity_ids(card))))
         if card.get('type') == 'conditional':
             return ('conditional', json.dumps(card.get('conditions', []), sort_keys=True), card.get('card', {}).get('title'))
         if card.get("type") == "custom:panasonic-cascade-heating-curve":
@@ -451,6 +453,26 @@ def merge_dashboard(existing, generated):
             view = extra
         pv_added_count = 0
         for new_card in new_view.get("cards", []):
+            if new_card.get('type') == 'custom:apexcharts-card':
+                # A hand-polished version with the same sources is authoritative;
+                # changing its heading must not add another copy at the next update.
+                candidates = [c for c in walk(view) if c.get('type') == new_card['type']
+                              and set(chart_entity_ids(c)) == set(chart_entity_ids(new_card))]
+                if candidates and all(s.get('type', 'line') == 'line' and not s.get('data_generator') and not s.get('offset') and not s.get('attribute')
+                                      for c in [new_card, *candidates] for s in c.get('series', [])):
+                    continue
+            if new_card.get('type') == 'statistics-graph':
+                # Existing period charts own their range and presentation, even
+                # when an older generator used a different/default title.
+                covered = set()
+                for prior in walk(view):
+                    if (prior.get('type') == 'statistics-graph' and prior.get('period') == new_card.get('period')
+                            and prior.get('stat_types') == new_card.get('stat_types')
+                            and prior.get('chart_type', 'line') == new_card.get('chart_type', 'line')):
+                        covered.update(chart_entity_ids(prior))
+                ids = set(chart_entity_ids(new_card))
+                if ids and ids <= covered:
+                    continue
             card = next((c for c in walk(view) if identity(c) == identity(new_card)), None)
             if card is not None and isinstance(card.get('entities'),list) and isinstance(new_card.get('entities'),list):
                 old_ids = {entity_id(r) for r in card['entities']}
@@ -583,6 +605,11 @@ def refresh_generated_cards(config, generated, registry):
         source = next((v for v in generated.get('views',[]) if v.get('path')==view.get('path')),None)
         if not source:continue
         defaults = {c.get('title'):c for c in source.get('cards',[]) if c.get('title')}
+        power_default = next((c for v in generated.get('views', []) for c in walk(v)
+                              if c.get('title') == 'Momentanverbrauch'), None)
+        if power_default:
+            for title in ('Leistungsverlauf', 'Leistung während des Betriebs', 'Elektrische und thermische Leistung'):
+                defaults.setdefault(title, power_default)
         if view.get('path')=='overview':
             from .dashboard_layout import cards as layout_cards
             defaults.update({c.get('title'):c for v in generated['views'] for c in layout_cards(v) if c.get('title')})
@@ -696,10 +723,16 @@ async def populate_dashboard(hass, url_path, entry_id=None, overwrite=False, upd
     if not empty and not overwrite and not update:
         raise HomeAssistantError("Dashboard already contains a configuration; use update: true to preserve existing cards")
     if update and not empty:
-        config = merge_dashboard(refresh_generated_cards(deepcopy(existing),config,er.async_get(hass)), config)
+        registry = er.async_get(hass)
+        refreshed = refresh_generated_cards(deepcopy(existing), config, registry)
+        refreshed = modernize_dashboard(hass, refreshed, registry)
+        config = merge_dashboard(refreshed, config)
     config = clean_generated_overview(config, hass)
     if any(v.get('path')=='overview' for v in config.get('views',[])):
-        config = organise_dashboard(config,er.async_get(hass))
+        preserve_overview = update and any(v.get('path') == 'overview' and v.get('type') == 'sections'
+                                          for v in existing.get('views', []))
+        config = organise_dashboard(config,er.async_get(hass), preserve_overview=preserve_overview)
+        config = modernize_dashboard(hass, config, er.async_get(hass))
         config = bind_dashboard_paths(config,url_path)
     if config == existing:
         return

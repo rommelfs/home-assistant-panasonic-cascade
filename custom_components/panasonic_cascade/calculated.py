@@ -1,4 +1,4 @@
-"""Instantaneous COP from same-snapshot, explicitly unit-tagged power pairs."""
+"""Read-only calculations from explicitly unit-tagged, same-snapshot pairs."""
 import math
 from .diagnostics import synthetic
 from .model import model_key, name, unit
@@ -35,3 +35,41 @@ def add_calculated_cop(rows, site_id):
         rows[ident] = synthetic(ident, label+' – COP aktuell', Number(ratio) if ratio is not None else None, site_id, parent)
         rows[ident]['attributes'] = {'calculation':'thermal power / electrical power (same snapshot)',
                                      'source_points': [key for key in sources if key]}
+    add_water_temperature_deltas(rows, site_id)
+
+
+def add_water_temperature_deltas(rows, site_id):
+    """One signed outlet-minus-inlet difference per heat pump, never across units."""
+    def celsius(row):
+        if not row or row.get('curStatus') not in (None, 'ok'):
+            return None
+        raw = row.get('curVal')
+        if not isinstance(raw, Number) or not math.isfinite(raw.value):
+            return None
+        if unit(row) == '°C':
+            return raw.value
+        if unit(row) == '°F':
+            return (raw.value - 32) * 5 / 9
+        return None
+
+    for parent, equipment in list(rows.items()):
+        if model_key(equipment) != 'heatPump':
+            continue
+        points = {}
+        for key in ('outletWaterTemperature', 'inletWaterTemperature'):
+            matches = [(ident, row) for ident, row in rows.items()
+                       if model_key(row) == key and parent in (
+                           reference(row.get('heatPumpRef')), reference(row.get('equipRef')))]
+            # Ambiguous point pairs are unknown, rather than selected arbitrarily.
+            points[key] = matches[0] if len(matches) == 1 else (None, None)
+        sources = [points[key][0] for key in ('outletWaterTemperature', 'inletWaterTemperature')]
+        outlet, inlet = [celsius(points[key][1]) for key in ('outletWaterTemperature', 'inletWaterTemperature')]
+        delta = round(outlet - inlet, 2) if outlet is not None and inlet is not None else None
+        ident = f'summary:unit:{parent}:waterDelta'
+        rows[ident] = synthetic(ident, name(equipment) + ' – Vorlauf − Rücklauf',
+                                Number(delta, 'K') if delta is not None else None,
+                                site_id, parent, unit='K')
+        rows[ident]['attributes'] = {
+            'calculation': 'outlet temperature - inlet temperature (same snapshot)',
+            'source_points': [key for key in sources if key],
+        }

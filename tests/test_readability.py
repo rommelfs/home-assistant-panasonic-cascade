@@ -22,7 +22,7 @@ class ReadabilityTest(unittest.TestCase):
         overview=config['views'][0]
         power=next(c for v in config['views'] if v['path']=='energy' for c in v['cards'] if c.get('title')=='Leistung')
         self.assertEqual(power['entities'][0]['name'],'WP 1 · Strom')
-        history=next(c for v in config['views'] if v['path']=='runtime' for c in v['cards'] if c.get('title')=='Leistungsverlauf')
+        history=next(c for v in config['views'] if v['path']=='runtime' for c in v['cards'] if c.get('title','').startswith('Elektrische Leistung'))
         self.assertEqual(history['entities'][0]['name'],'WP 1 · Strom')
         details=next(v for v in config['views'] if v['path']=='details')
         detail=next(c for c in details['cards'] if c.get('title')=='WP 1')

@@ -2,6 +2,14 @@
 
 Versions 0.18.2 and 0.18.3 are regular releases. Earlier versions were experimental prereleases. Full notes are available for each version below.
 
+## Unreleased
+
+- Generate separate electrical/thermal power and smaller temperature panels; keep outdoor temperature out of power charts and normalize W/kW when ApexCharts is already installed.
+- Show water-temperature mean lines with native measured min/max bands and retain genuine statistics gaps.
+- Add one signed, same-snapshot flow/return temperature difference sensor per heat pump, in K, with measurement statistics and explicit unknown values for incomplete/ambiguous pairs.
+- Plot absolute daily start attributes as columns when ApexCharts is installed; retain incomplete-day warnings and a native table fallback.
+- Preserve personalized overview sections, graph ranges/styles and existing source charts during explicit dashboard updates; avoid duplicate charts. No automatic dashboard writes on setup or reload.
+
 ## [0.18.3](docs/releases/v0.18.3.md)
 
 - Require explicit admin actions for dashboard writes; preserve personal dashboards on restart.

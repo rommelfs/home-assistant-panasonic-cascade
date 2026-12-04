@@ -68,8 +68,8 @@ class DashboardPolishTest(unittest.TestCase):
         energy=next(v for v in config['views'] if v['path']=='energy')
         self.assertTrue(any(c.get('title')=='Momentanverbrauch' for c in energy['cards']))
         runtime=next(v for v in config['views'] if v['path']=='runtime')
-        graph=next(c for c in runtime['cards'] if c.get('title')=='Leistung während des Betriebs')
-        self.assertIn('sensor.outside',str(graph))
+        graph=next(c for c in runtime['cards'] if c.get('title','').startswith('Elektrische Leistung'))
+        self.assertNotIn('sensor.outside',str(graph))
         self.assertNotIn('sensor.mode_power',str(graph))
         self.assertIn('sensor.mode_power',str(next(v for v in config['views'] if v['path']=='details')))
     def test_refresh_preserves_custom_card_and_graph_range(self):

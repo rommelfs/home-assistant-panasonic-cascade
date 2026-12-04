@@ -59,7 +59,8 @@ class DashboardUpdateTest(unittest.IsolatedAsyncioTestCase):
             config=dashboard.build_dashboard(hass)
         energy=next(v for v in config['views'] if v['path']=='energy')
         self.assertTrue(any(c['type']=='statistics-graph' and any((r if isinstance(r,str) else r['entity'])=='sensor.energy' for r in c['entities']) for v in config['views'] if v['path'].startswith('energy') for c in v.get('cards',[])))
-        self.assertTrue(any(c['type']=='history-graph' and 'sensor.power' in str(c['entities']) for c in energy['cards']))
+        # Power has one authoritative runtime plot; Energy retains current power.
+        self.assertTrue(any(c.get('title')=='Momentanverbrauch' and 'sensor.power' in str(c) for c in energy['cards']))
         runtime=next(v for v in config['views'] if v['path']=='runtime')
         self.assertTrue(any(c['type']=='history-graph' and c['hours_to_show']==24 and 'binary_sensor.running' in str(c['entities']) for c in runtime['cards']))
         self.assertIn('sensor.hours',str(runtime))

@@ -71,7 +71,7 @@ def energy_table(periods, consumption=None):
     return {'type':'markdown', 'title':'Stromherkunft · Bilanz', 'content':content}
 
 
-def organise_dashboard(config, registry, owners=None):
+def organise_dashboard(config, registry, owners=None, *, preserve_overview=False):
     result = deepcopy(config)
     overview = next((v for v in result.get('views', []) if v.get('path') == 'overview'), None)
     if overview is None or overview.get('panel') or overview.get('type') == 'panel' or not hasattr(registry,'entities'):
@@ -116,7 +116,7 @@ def organise_dashboard(config, registry, owners=None):
              'details':('Diagnose','mdi:format-list-bulleted'), 'alarms':('Alarme','mdi:alert-circle-outline'),
              'pv-buffer':('PV-Pufferladung','mdi:solar-power-variant')}
     # Move old overview content; four compact summaries replace its wall of data.
-    for card in cards(overview):
+    for card in ([] if preserve_overview else cards(overview)):
         if MARKER in card.get('content',''):
             continue
         if card.get('title') in ('Momentanes Schalten','Gesamtverbrauch der Kaskade','Pufferfreigabe','Fehler'):
@@ -190,9 +190,10 @@ def organise_dashboard(config, registry, owners=None):
     error_rows = rows(matching('|summary:activeAlarms|curVal') + matching('|isInAlarm'))
     overview_cards.append({'type':'entities','title':'Fehler','show_header_toggle':False,'entities':error_rows} if error_rows else
                           {'type':'markdown','title':'Fehler','content':MARKER+'\nKein Alarmstatus verfügbar.'})
-    overview.update(title='At-a-glance', icon='mdi:view-dashboard-outline', type='sections', max_columns=2,
-                    sections=[{'type':'grid','cards':overview_cards[:2]},{'type':'grid','cards':overview_cards[2:]}])
-    overview.pop('cards',None)
+    if not preserve_overview:
+        overview.update(title='At-a-glance', icon='mdi:view-dashboard-outline', type='sections', max_columns=2,
+                        sections=[{'type':'grid','cards':overview_cards[:2]},{'type':'grid','cards':overview_cards[2:]}])
+        overview.pop('cards',None)
 
     for v in result['views']:
         if v.get('path')=='details':v['title']='Diagnose'
