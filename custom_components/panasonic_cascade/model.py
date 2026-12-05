@@ -2,7 +2,7 @@
 import math
 import re
 from .const import BOOL_CONTROLS, ENUM_CONTROLS, NUMBER_CONTROLS
-from .zinc import MARKER, Number, Ref, value
+from .zinc import MARKER, Number, Ref, value, reference
 
 
 POINT_LABELS = {
@@ -56,6 +56,75 @@ def name(row):
     return " – ".join(part.strip() for part in str(raw).split("|") if part.strip()) or "Cascade point"
 
 
+HEATING_CURVE_KEYS = frozenset({
+    "compensationCurveHeatZone1MaxTemperature",
+    "compensationCurveHeatZone1MinTemperature",
+    "compensationCurveHeatZone1OutdoorAirMaxTemperature",
+    "compensationCurveHeatZone1OutdoorAirMinTemperature",
+})
+
+
+def is_heating_curve(row):
+    """Only the four observed cascade Zone 1 heating-curve points."""
+    key = model_key(row)
+    return (key in HEATING_CURVE_KEYS and
+            row.get("bufferModelId") ==
+            "_equip:buffer_equip:zoneGroup_equip:compCurve_point:" + key and
+            row.get("compensationCurve") is MARKER)
+
+
+def validate_heating_curve(rows, ident, new_value):
+    """Validate fresh defaults, one shared curve and the resulting endpoints."""
+    if type(new_value) not in (int, float) or not math.isfinite(new_value) or int(new_value) != new_value:
+        raise ValueError("Heating curve requires a finite whole-degree value")
+    if ident not in rows or not is_heating_curve(rows[ident]):
+        raise ValueError("Unsupported heating curve point")
+    target = rows[ident]
+    group = reference(target.get("equipRef"))
+    zone = reference(target.get("zoneRef"))
+    if not group or not zone:
+        raise ValueError("Heating curve group metadata is missing")
+    points = {}
+    for row in rows.values():
+        if not is_heating_curve(row) or reference(row.get("equipRef")) != group:
+            continue
+        key = model_key(row)
+        if key in points or reference(row.get("zoneRef")) != zone:
+            raise ValueError("Ambiguous heating curve points")
+        if row.get("curStatus") != "ok" or control_kind(row) != "number":
+            raise ValueError("Heating curve feedback or writable metadata is unavailable")
+        if row.get("curTracksWrite") is not MARKER or value(row.get("writeLevel")) != 17:
+            raise ValueError("An override or schedule is active on the heating curve")
+        for field in ("curVal", "writeDef"):
+            current = row.get(field)
+            if not isinstance(current, Number) or current.unit != "°C" or not math.isfinite(current.value):
+                raise ValueError("Heating curve feedback must be a finite temperature in °C")
+        if value(row["curVal"]) != value(row["writeDef"]):
+            raise ValueError("Heating curve effective value differs from its default")
+        low, high = bounds(row)
+        if not low <= value(row["writeDef"]) <= high:
+            raise ValueError("Current heating curve is outside supported bounds")
+        points[key] = value(row["writeDef"])
+    if set(points) != HEATING_CURVE_KEYS:
+        raise ValueError("All four fresh heating curve endpoints are required")
+    low, high = bounds(target)
+    if not low <= new_value <= high:
+        raise ValueError("Heating curve value is outside controller bounds")
+    points[model_key(target)] = new_value
+    if (points["compensationCurveHeatZone1OutdoorAirMinTemperature"] >=
+            points["compensationCurveHeatZone1OutdoorAirMaxTemperature"]):
+        raise ValueError("Minimum outdoor temperature must be below maximum")
+    if points["compensationCurveHeatZone1MinTemperature"] > points["compensationCurveHeatZone1MaxTemperature"]:
+        raise ValueError("Minimum water temperature must not exceed maximum")
+    return target
+
+
+def is_quiet_mode(row):
+    """The observed site-level request, never per-device feedback points."""
+    return (model_key(row) == "quietModeRequest" and row.get("siteModelId") ==
+            "_site:site_floor:siteInfo_equip:quietMode_point:quietModeRequest")
+
+
 def control_kind(row):
     if row.get("writable") is not MARKER or row.get("bacnetServerReadOnly") is MARKER:
         return None
@@ -63,9 +132,9 @@ def control_kind(row):
     if "pointSetDef(" not in str(row.get("actions", "")):
         return None
     key = model_key(row)
-    # Only the cascade buffer offset has documented hardware write/feedback evidence.
-    # Advertised metadata alone does not establish that a command works on hardware.
-    if not is_buffer_offset(row):
+    # Keep other legacy controls disabled. Curve writes additionally require fresh
+    # whole-curve validation and post-write feedback in the coordinator.
+    if not is_buffer_offset(row) and not is_heating_curve(row) and not is_quiet_mode(row):
         return None
     if row.get("kind") == "Bool" and key in BOOL_CONTROLS:
         return "switch"

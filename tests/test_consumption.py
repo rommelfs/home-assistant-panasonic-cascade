@@ -62,3 +62,39 @@ class ConsumptionHATest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(job.args[4:],('day',{'energy':'kWh'},{'change'}))
             recorder.async_add_executor_job.return_value={'sensor.electric1':[{'change':18}]}
             await sensor.async_update();self.assertFalse(sensor.available)
+
+class HourlyConsumptionUpgradeTest(unittest.IsolatedAsyncioTestCase):
+    async def test_hour_query_identity_missing_sources_and_rollover(self):
+        from unittest.mock import Mock, AsyncMock, patch
+        from types import SimpleNamespace as S
+        from homeassistant.core import HomeAssistant
+        from homeassistant.helpers.recorder import DATA_INSTANCE
+        from custom_components.panasonic_cascade import consumption as module
+        hass=HomeAssistant('/tmp')
+        c=S(entry=S(unique_id='install'),data={'electric':{'heatPumpModelId':'x:heatModeEnergyConsumptionTotalMsb'}})
+        sensor=module.ConsumptionSensor(c,'hour');sensor.hass=hass
+        self.assertEqual(sensor.unique_id,'install|consumption:hour')
+        registry=Mock();registry.async_get_entity_id.return_value='sensor.electric'
+        recorder=S(async_db_ready=None,entity_filter=None,async_add_executor_job=AsyncMock(return_value={'sensor.electric':[{'change':1.2,'end':123}]}))
+        hass.data[DATA_INSTANCE]=recorder
+        tz=ZoneInfo('Europe/Berlin');first=datetime(2026,10,25,2,45,tzinfo=tz,fold=0);second=first.replace(fold=1)
+        with patch.object(module.er,'async_get',return_value=registry),patch.object(module,'get_instance',return_value=recorder):
+            with patch.object(module.dt_util,'now',side_effect=[second,second]):
+                await sensor.async_update()
+            self.assertEqual(sensor.native_value,1.2)
+            job=recorder.async_add_executor_job.call_args.args[0]
+            self.assertEqual(job.args[1].isoformat(),'2026-10-25T01:00:00+00:00')
+            self.assertEqual(job.args[4:],('5minute',{'energy':'kWh'},{'change'}))
+            # Query crosses the repeated hour: same local clock, different UTC boundary.
+            with patch.object(module.dt_util,'now',side_effect=[first,second]):await sensor.async_update()
+            self.assertFalse(sensor.available)
+            recorder.async_add_executor_job.return_value={}
+            with patch.object(module.dt_util,'now',side_effect=[second,second]):await sensor.async_update()
+            self.assertFalse(sensor.available)
+        await hass.async_stop()
+
+    def test_hour_boundary_retains_repeated_hour_fold(self):
+        now=datetime(2026,10,25,2,45,tzinfo=ZoneInfo('Europe/Berlin'),fold=1)
+        start=period_start(now,'hour')
+        self.assertEqual((start.hour,start.minute,start.fold),(2,0,1))
+        self.assertEqual(start.utcoffset(),now.utcoffset())

@@ -42,3 +42,7 @@ test('read-only sensors cannot send commands, pending defaults clear only on mat
   c._config.entities.water_max='sensor.water_max';c._hass.states['sensor.water_max']={state:'42',attributes:{}};
   c._draft.water_max='45';c._hass.callService=()=>assert.fail('read-only');await c._apply();
 });
+
+test('multi-endpoint edits keep every intermediate curve valid and stop on rejection', async () => {
+  await (await import('./write-order.cjs')).default;
+});

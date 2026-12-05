@@ -5,7 +5,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
-from .model import is_dhw, operating_mode, is_buffer_offset
+from .model import is_dhw, operating_mode, is_buffer_offset, is_heating_curve, is_quiet_mode, control_kind
 
 
 def dhw_entity_ids(registry, entry, rows):
@@ -145,6 +145,18 @@ async def async_disable_unverified_controls(hass, entry, rows):
             continue
         ident, _, field = entity.unique_id[len(prefix):].partition("|")
         if field not in ("curVal|control", "curVal|zone1_control"):
+            continue
+        row = rows.get(ident, {})
+        supported = ((entity.domain == "number" and is_heating_curve(row) and control_kind(row) == "number") or
+                     (entity.domain == "select" and is_quiet_mode(row) and control_kind(row) == "select"))
+        if supported and entry.options.get("enable_controls", False):
+            changes = {}
+            if entity.disabled_by == er.RegistryEntryDisabler.INTEGRATION:
+                changes["disabled_by"] = None
+            if entity.hidden_by == er.RegistryEntryHider.INTEGRATION:
+                changes["hidden_by"] = None
+            if changes:
+                registry.async_update_entity(entity.entity_id, **changes)
             continue
         # A temporarily absent or read-only buffer point must not be retired.
         if entity.domain == "number" and (ident not in rows or is_buffer_offset(rows[ident])):

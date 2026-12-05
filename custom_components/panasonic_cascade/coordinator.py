@@ -7,7 +7,9 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import ApiError, AuthError
-from .model import zone1_value, visible_data, is_buffer_offset, validate_buffer_offset, control_kind
+from .model import zone1_value, visible_data, is_buffer_offset, validate_buffer_offset, control_kind, is_heating_curve, validate_heating_curve, is_quiet_mode
+
+from .zinc import reference, value
 
 LOGGER = logging.getLogger(__name__)
 
@@ -46,6 +48,13 @@ class CascadeCoordinator(DataUpdateCoordinator):
             row = self.data[ident]
             if zone1 or control_kind(row) is None:
                 raise ValueError("This control has not been verified on hardware and is unavailable")
+            curve = is_heating_curve(row)
+            if curve:
+                group = reference(row.get("equipRef"))
+                curve_ids = [i for i, point in self.data.items()
+                             if is_heating_curve(point) and reference(point.get("equipRef")) == group]
+                fresh = {i: await self.client.read_point(i, self.entry.data["site_id"]) for i in curve_ids}
+                row = validate_heating_curve(fresh, ident, new_value)
             if is_buffer_offset(row):
                 if getattr(getattr(self, "buffer_charge", None), "lease", None):
                     raise ValueError("Stop PV buffer charging and resolve pending restoration before changing the offset")
@@ -54,7 +63,40 @@ class CascadeCoordinator(DataUpdateCoordinator):
             if zone1:
                 row = await self.client.read_point(ident, self.entry.data["site_id"])
                 new_value = zone1_value(row, new_value)
-            await self.client.set_default(row, new_value)
+            quiet = is_quiet_mode(row)
+            if quiet:
+                row = await self.client.read_point(ident, self.entry.data["site_id"])
+                await self.client.set_quiet_mode(row, new_value)
+                # Confirm the persistent manual slot, not a possibly delayed unit.
+                confirmed = False
+                for attempt in range(3):
+                    feedback = await self.client.read_point(ident, self.entry.data["site_id"])
+                    manual = feedback.get("write8")
+                    if (feedback.get("curStatus") == "ok" and
+                            ((new_value == "Zeitplan" and manual is None) or
+                             (new_value != "Zeitplan" and manual == new_value))):
+                        confirmed = True
+                        break
+                    if attempt < 2:
+                        await asyncio.sleep(0.5)
+                if not confirmed:
+                    raise ValueError("Quiet-mode write sent but not confirmed; check controller before retrying")
+            else:
+                await self.client.set_default(row, new_value)
+            if curve:
+                # Never resend an uncertain write. Only poll its readback.
+                confirmed = False
+                for attempt in range(3):
+                    feedback = await self.client.read_point(ident, self.entry.data["site_id"])
+                    if (feedback.get("curStatus") == "ok" and
+                            value(feedback.get("writeDef")) == new_value and
+                            value(feedback.get("curVal")) == new_value):
+                        confirmed = True
+                        break
+                    if attempt < 2:
+                        await asyncio.sleep(0.5)
+                if not confirmed:
+                    raise ValueError("Heating curve write sent but not confirmed; check controller before retrying")
         except AuthError as err:
             self.entry.async_start_reauth(self.hass)
             raise HomeAssistantError("FIN session must be renewed") from err

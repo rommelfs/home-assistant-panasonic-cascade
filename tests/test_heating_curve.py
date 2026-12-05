@@ -78,16 +78,16 @@ class HeatingCurveHATest(unittest.IsolatedAsyncioTestCase):
         entries = []; entities = []
         for index in range(2):
             rows = {key: point(key) for key in MODELS}
-            entry = SimpleNamespace(entry_id=str(index),unique_id=f'install{index}',runtime_data=SimpleNamespace(data=rows))
+            entry = SimpleNamespace(entry_id=str(index),unique_id=f'install{index}',options={'enable_controls':True},runtime_data=SimpleNamespace(data=rows))
             entries.append(entry)
             for key in MODELS:
                 for domain in ('sensor','number'):
                     entities.append(SimpleNamespace(config_entry_id=str(index),domain=domain,
-                        entity_id=f'{domain}.renamed_{index}_{key}_2',
+                        entity_id=f'{domain}.renamed_{index}_{key}_2', disabled_by=None, hidden_by=None,
                         unique_id=f'install{index}|{key}|curVal'+('|control' if domain=='number' else '')))
         for i, entry in enumerate(entries):
             entry.runtime_data.data['outside'] = {'siteModelId': '_site:outdoorActualTemperature'}
-            entities.append(SimpleNamespace(config_entry_id=str(i), domain='sensor', entity_id=f'sensor.outside_{i}', unique_id=f'install{i}|outside|curVal'))
+            entities.append(SimpleNamespace(config_entry_id=str(i), domain='sensor', entity_id=f'sensor.outside_{i}', disabled_by=None, hidden_by=None, unique_id=f'install{i}|outside|curVal'))
         cards = dashboard.heating_curve_cards(entries,entities)
         self.assertEqual(len(cards),2)
         for i, card in enumerate(cards):

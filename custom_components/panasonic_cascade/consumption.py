@@ -19,10 +19,11 @@ from .model import model_key
 LOGGER = logging.getLogger(__name__)
 COUNTERS = {'heatModeEnergyConsumptionTotalMsb', 'coolModeHeatRecoveryModeEnergyConsumptionTotalMsb',
             'tankModeEnergyConsumptionMsb'}
-LABELS = {'day':'Heute','week':'Woche','month':'Monat','year':'Jahr'}
+LABELS = {'hour':'Stunde','day':'Heute','week':'Woche','month':'Monat','year':'Jahr'}
 
 
 def period_start(now, period):
+    if period == 'hour': return now.replace(minute=0, second=0, microsecond=0)
     day = now.replace(hour=0, minute=0, second=0, microsecond=0)
     if period == 'day': return day
     if period == 'week': return day - timedelta(days=day.weekday())
@@ -83,11 +84,11 @@ class ConsumptionSensor(SensorEntity):
         if recorder.entity_filter is not None and any(not recorder.entity_filter(e) for e in sources): return
         try:
             data = await recorder.async_add_executor_job(partial(statistics_during_period,
-                self.hass,start,dt_util.as_utc(now),set(sources),'day',{'energy':'kWh'},{'change'}))
+                self.hass,start,dt_util.as_utc(now),set(sources),'5minute' if self.period == 'hour' else 'day',{'energy':'kWh'},{'change'}))
         except (HomeAssistantError, SQLAlchemyError, OSError) as err:
             LOGGER.debug('Could not read WP consumption statistics: %s',err)
             return
-        if period_start(dt_util.now(),self.period) != period_start(now,self.period): return
+        if dt_util.as_utc(period_start(dt_util.now(), self.period)) != start: return
         self._attr_native_value = sum_changes(data,sources)
         self._attr_extra_state_attributes['statistics_as_of'] = max(
             (r['end'] for rows in data.values() for r in rows if 'end' in r),default=None)
