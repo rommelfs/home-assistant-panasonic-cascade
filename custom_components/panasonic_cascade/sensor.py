@@ -44,7 +44,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
                         for source in SOURCES for period in ('power','total',*PERIODS))
     from .consumption import ConsumptionSensor, COUNTERS
     if any(model_key(row) in COUNTERS for row in coordinator.data.values()):
-        entities.extend(ConsumptionSensor(coordinator, period) for period in ('day','week','month','year'))
+        entities.extend(ConsumptionSensor(coordinator, period) for period in ('hour','day','week','month','year'))
     async_add_entities(entities)
 
 

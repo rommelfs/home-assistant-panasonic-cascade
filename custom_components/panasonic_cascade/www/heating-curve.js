@@ -145,12 +145,18 @@ export class HeatingCurveCard extends HTMLElement {
     if (!valid || this._saving || Object.keys(this._pending).length || !KEYS.every(k => this._config.entities[k].startsWith('number.'))) return;
     this._saving = true; this._error = false; this._message = ''; this._render();
     try {
-      for (const key of KEYS) {
-        if (this._draft[key] === undefined) continue;
+      const remaining = KEYS.filter(key => this._draft[key] !== undefined);
+      const current = Object.fromEntries(KEYS.map(key => [key, Number(this._hass.states[this._config.entities[key]]?.state)]));
+      while (remaining.length) {
+        const index = remaining.findIndex(key => temperatureAt(0, {...current, [key]: values[key]}) !== null);
+        if (index < 0) throw new Error('No valid endpoint update order');
+        const [key] = remaining.splice(index, 1);
+        if (values[key] === current[key]) { delete this._draft[key]; continue; }
         const entity = this._config.entities[key];
         this._pending[key] = values[key];
         try { await this._hass.callService('number', 'set_value', {entity_id: entity, value: values[key]}); }
         catch (error) { delete this._pending[key]; throw error; }
+        current[key] = values[key];
         // State events may arrive before or after the service response.
         if (Number(this._hass.states[entity]?.state) === values[key]) { delete this._pending[key]; delete this._draft[key]; }
       }

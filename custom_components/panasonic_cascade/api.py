@@ -11,7 +11,7 @@ import aiohttp
 from .auth import AuthProtocolError, Scram, add_handshake, challenge, encode, hash_name, hmac_header, params
 from .diagnostics import queries, convert
 from .calculated import add_calculated_cop
-from .model import bounds, control_kind, enum_options, validate_buffer_offset
+from .model import bounds, control_kind, enum_options, validate_buffer_offset, is_quiet_mode
 from .zinc import MARKER, Number, Ref, REFERENCE, ZincError, parse_grids, quote, reference
 
 
@@ -307,6 +307,23 @@ class CascadeClient:
                 and zone_target + offset <= target_limit):
             raise ValueError('Adaptive offset outside verified temperature envelope')
         await self.eval(f'pointSetDef(@{ident}, {offset:g}°C)')
+
+    async def set_quiet_mode(self, row, option):
+        """Persist a normal level-8 manual choice, or release it to the schedule."""
+        ident = reference(row.get("id"))
+        if not is_quiet_mode(row) or control_kind(row) != "select" or not ident or not REFERENCE.fullmatch(ident):
+            raise ValueError("Not a supported quiet-mode point")
+        if row.get("curStatus") != "ok":
+            raise ValueError("Quiet-mode feedback is unavailable")
+        action = "pointAuto(" if option == "Zeitplan" else "pointOverride("
+        if action not in str(row.get("actions", "")):
+            raise ValueError("Controller does not advertise the manual quiet-mode action")
+        if option == "Zeitplan":
+            await self.eval(f"pointAuto(@{ident})")
+        elif option in enum_options(row):
+            await self.eval(f"pointOverride(@{ident}, {quote(option)}, null)")
+        else:
+            raise ValueError("Invalid quiet-mode option")
 
     async def set_default(self, row, new_value):
         kind = control_kind(row)

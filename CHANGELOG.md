@@ -1,5 +1,15 @@
 # Changelog
 
+
+## 0.18.5 — Persistent heating curve, quiet mode and hourly consumption
+
+- Include the supported Zone 1 heating-curve controls in the release: validate four fresh endpoints, enforce bounds/override guards, confirm readback without replay, and order editor writes through valid intermediate curves.
+- Restore site quiet-mode manual/schedule selection using normal persistent priority 8 and distinguish manual choice from effective feedback.
+- Recover integration-owned registry flags while preserving existing IDs and explicit user choices. Generated curve cards prefer complete enabled controls; startup never rewrites dashboards.
+- Restore the existing hourly electricity-consumption entity using completed five-minute Recorder counter changes, including repeated-hour rollover handling.
+- Fix double removal of the one-shot accounting shutdown listener.
+- Add upgrade regressions and editor write-order tests to continuous validation; version the bundled frontend resource.
+
 Versions 0.18.2 and 0.18.3 are regular releases. Earlier versions were experimental prereleases. Full notes are available for each version below.
 
 ## [0.18.4](docs/releases/v0.18.4.md)

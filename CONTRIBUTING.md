@@ -43,3 +43,7 @@ Automated tests and replayed HAR responses do not prove hardware write behavior 
 ## Heating curve frontend checks
 
 Run `node --test tests/frontend/math.test.mjs` for the dependency-free logic checks. For browser interaction and responsive checks, install Playwright 1.56.1 and its Chromium browser, then run `node tests/frontend/browser.cjs`. The dedicated frontend workflow runs both and saves screenshots. Browser fixtures use invented controller data only.
+
+## Upgrade regressions
+
+Run the full Python suite and `node --test tests/frontend/math.test.mjs` (including write-order checks) before any release. `test_control_upgrade.py` protects the four complete curve profiles, quiet-mode priority/release behavior, registry recovery and user opt-outs. `test_consumption.py` protects the original hourly identity, five-minute Recorder query and repeated-hour rollover. Retain these features in the released source; do not rely on patches in an installed `/config/custom_components` directory. Use synthetic controller IDs and metadata in committed tests.

@@ -13,7 +13,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
-from .model import name, model_key
+from .model import name, model_key, is_heating_curve, control_kind
 from .labels import compact_label, display_label
 from .zinc import reference
 from .dashboard_layout import organise_dashboard, bind_dashboard_paths, SOURCE_NOTE
@@ -43,24 +43,33 @@ def heating_curve_cards(entries, entities):
                   for ident, row in data.items() if model_key(row) in CURVE_KEYS}
         if not points:
             continue
-        groups = {}
-        # Heating-curve writes have no hardware evidence; always use sensors.
+        groups, controls = {}, {}
         for entity in entities:
-            if entity.config_entry_id != entry.entry_id or entity.domain != "sensor":
+            if entity.config_entry_id != entry.entry_id or entity.domain not in ("sensor", "number"):
+                continue
+            if entity.disabled_by is not None or entity.hidden_by is not None:
                 continue
             prefix = entry.unique_id + "|"
             if not entity.unique_id.startswith(prefix):
                 continue
             ident, _, field = entity.unique_id[len(prefix):].partition("|")
-            if ident not in points or field != "curVal":
+            if ident not in points:
                 continue
             key, equipment = points[ident]
-            groups.setdefault(equipment, {})[key] = entity.entity_id
+            if entity.domain == "sensor" and field == "curVal":
+                groups.setdefault(equipment, {})[key] = entity.entity_id
+            elif (entity.domain == "number" and field == "curVal|control"
+                  and entry.options.get("enable_controls", False)
+                  and is_heating_curve(data[ident]) and control_kind(data[ident]) == "number"):
+                controls.setdefault(equipment, {})[key] = entity.entity_id
         outdoor_ids = {ident for ident, row in data.items() if model_key(row).casefold() in ('outdooractualtemperature', 'outdoorairtemperature')}
         outdoor = next((entity.entity_id for entity in entities
                         if entity.config_entry_id == entry.entry_id and entity.domain == 'sensor'
                         and entity.unique_id in {entry.unique_id + '|' + ident + '|curVal' for ident in outdoor_ids}), None)
-        for values in groups.values():
+        for equipment in groups.keys() | controls.keys():
+            values = controls.get(equipment, {})
+            if len(values) != 4:
+                values = groups.get(equipment, {})
             if len(values) == 4:
                 cards.append({"type": "custom:panasonic-cascade-heating-curve",
                               "title": "Zone 1 – Heizkurve", "entities": values,

@@ -78,7 +78,7 @@ class SourceAccounting:
             [mapping(self.options, key+'_sensor') for key in ('pv','export','battery')], self.tick))
         self.unsub.append(async_track_time_interval(self.hass, self.tick, timedelta(seconds=15)))
         from homeassistant.const import EVENT_HOMEASSISTANT_STOP
-        self.unsub.append(self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self.close))
+        self.unsub_stop = self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._async_stop)
         self.tick()
 
     @callback
@@ -138,11 +138,20 @@ class SourceAccounting:
         self.save_pending = False
         return self.ledger.dump()
 
+    async def _async_stop(self, _event):
+        # A one-time listener is removed by HA before its callback runs.
+        self.unsub_stop = None
+        await self.close()
+
     async def close(self, _event=None):
         if self.closed:
             return
         self.tick()  # Flush only a valid bounded interval; never integrate downtime.
         self.closed = True
+        remove_stop = getattr(self, "unsub_stop", None)
+        self.unsub_stop = None
+        if remove_stop is not None:
+            remove_stop()
         for remove in self.unsub:
             remove()
         self.unsub.clear()

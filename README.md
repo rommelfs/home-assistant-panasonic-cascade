@@ -149,16 +149,15 @@ The WP overview prominently displays an active charge or restoration problem and
 
 Read [setup, operation and restoration requirements](docs/pv-buffer-charge.md) before enabling unattended charging. Invalid actual buffer feedback, such as −78 °C, blocks it. Software cannot restore an offset while HA/controller communication is unavailable.
 
-### Read-only Zone 1 heating curve
+### Zone 1 heating curve and site quiet mode
 
-The bundled heating-curve card displays the four sensor endpoints and outdoor-temperature readout. Heating-curve number controls have been removed pending hardware verification. Enabling buffer controls does not enable curve editing. Existing custom dashboards are not rewritten; replace old curve `number.*` references with the matching `sensor.*` IDs, or explicitly update your generated Cascade dashboard:
+With **Enable controls** selected, the four exact Zone 1 compensation-curve profiles advertised by the controller are editable again. A write requires four fresh endpoints from the same curve and zone, valid whole-degree Celsius values, controller bounds, and effective feedback matching the defaults at priority 17. Active overrides, missing endpoints and reversed axes block the write. The editor chooses an order that keeps every intermediate curve valid. Each command is sent once and its feedback is checked; an uncertain result is reported without replaying it.
 
-```yaml
-action: panasonic_cascade.populate_dashboard
-data:
-  url_path: panasonic-cascade
-  update: true
-```
+The site-level **Quiet mode · Manuell / Zeitplan** select provides Off, Level 1–3 and Zeitplan. Manual choices use the controller's persistent normal manual slot (priority 8); Zeitplan releases that slot with `pointAuto`. The displayed choice follows the manual slot, while `effective_level` separately reports possibly delayed device feedback. Per-unit feedback points and unrelated legacy controls remain read-only.
+
+Version 0.18.5 restores integration-owned disabled/hidden flags for these supported controls while retaining their existing unique IDs and entity IDs. Explicit user disabling/hiding is preserved. These fixes are part of the released integration source and covered by the upgrade regression suite; no post-update file patch is required. Existing dashboard configurations are unchanged on startup. Generated curve cards prefer a complete set of enabled number controls and otherwise use sensors; explicitly run `panasonic_cascade.populate_dashboard` with `update: true` to update generated cards.
+
+The **WP · Stromverbrauch · Stunde** sensor uses reset-aware electricity-counter changes from completed Recorder five-minute intervals since the start of the current local hour. It retains its original unique ID/history; missing source statistics remain unavailable. Hour boundaries are checked in UTC to distinguish the repeated autumn hour.
 
 The JavaScript resource is registered automatically. The curve is flat beyond the two outdoor endpoints and interpolates linearly between them. It hides when readings are unavailable. It shows controller configuration, not measured water temperature; schedules and overrides may affect effective operation.
 
@@ -226,7 +225,7 @@ The **Runtime & cycling** view distinguishes **operating enable** from actual co
 
 The **Einschaltungen pro Tag** table shows absolute counts for today and the previous six local calendar days, reconstructed from the recorded **numeric per-unit total power** with each sample's W/kW units. The existing daily-counter IDs are retained. Repeated above-threshold samples and HA restarts do not add starts; an initial high sample or high sample after a data gap is not counted. Gaps mark a day partial; a star indicates an incomplete minimum count and a dash means no usable data. Today is refreshed from Recorder; closed days are cached until the next day/reload. Changing the threshold recalculates retained days from recorded power. Missing power/Recorder data remains unavailable. The per-unit source must be enabled and included in Recorder; the historical equipment-enable flag is never substituted.
 
-Live rows use short measurement labels; equipment context appears in card headings or concise pump prefixes, for example **WP 1 Heizen · Strom**, **WP 2 · Vorlauf** or simply **Vorlauf** within a WP 2 card. The All values view is read-only and consolidates repeated equipment groups. The overview and Settings views show available sensors and the verified buffer controls. Unverified zone, mode, SG Ready and heating-curve controls are no longer created.
+Live rows use short measurement labels; equipment context appears in card headings or concise pump prefixes, for example **WP 1 Heizen · Strom**, **WP 2 · Vorlauf** or simply **Vorlauf** within a WP 2 card. The All values view is read-only and consolidates repeated equipment groups. The overview and Settings views show available sensors and the verified buffer controls. Unverified zone, mode and SG Ready controls are no longer created. Only the exact supported curve and site quiet-mode profiles are enabled alongside the buffer offset.
 
 Default display precision is one decimal for temperatures and kWh, two for kW and COP, and whole numbers for W and runtime hours. Raw sensor states and Recorder measurements retain their original precision.
 
@@ -264,7 +263,7 @@ Version **0.18.3** is validated with the full Python regression suite, including
 
 - Protocol parsing and authentication against a real local aiohttp test server.
 - The real Home Assistant **2026.10.0** configuration-flow classes with a simulated FIN backend.
-- Rejection of unverified controls, buffer-offset fresh reads, overrides, concurrent writes, read-only heating curves, number discovery, complete binary platform setup with regular Boolean/alarm points and two heat pumps, early frontend/resource registration, actual HTTP delivery before frontend readiness, daily start counting/restart/DST/gap behavior, actual Home Assistant rendering of the seven-day table, explicit table/dashboard updates, compact labels, and deliberate overview cleanup.
+- Rejection of unverified controls, buffer-offset fresh reads, overrides, concurrent writes, complete curve validation/readback, quiet-mode manual-slot handling, upgrade registry recovery, hourly/DST statistics, number discovery, complete binary platform setup with regular Boolean/alarm points and two heat pumps, early frontend/resource registration, actual HTTP delivery before frontend readiness, daily start counting/restart/DST/gap behavior, actual Home Assistant rendering of the seven-day table, explicit table/dashboard updates, compact labels, and deliberate overview cleanup.
 - Dashboard save/load using native Lovelace storage, non-destructive/idempotent updates, preservation of custom graphs and layouts, backup/restore, failed-backup protection, five electricity-consumption periods, and runtime/energy views while current states are absent.
 - Domestic-hot-water filtering across entity platforms and reversible visibility.
 - Optional batch queries containing individual failures, detail caching, alarm history without user/audit records, energy statistics, missing-temperature handling, and dashboard generation.
