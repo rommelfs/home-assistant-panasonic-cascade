@@ -45,7 +45,7 @@ def finite(raw):
     return result
 
 
-def measurements(hass, options, now, *, unmonitored_test=False, allow_grid_grace=False):
+def measurements(hass, options, now, *, unmonitored_test=False, allow_grid_grace=False, shared=None):
     """Normalize explicit signed sources; unknown/stale data never become zero."""
     result = {}
     for key in SOURCE_KEYS:
@@ -73,6 +73,11 @@ def measurements(hass, options, now, *, unmonitored_test=False, allow_grid_grace
         result[key] = raw
     result['export'] *= 1 if options['pv_charge_export_positive'] else -1
     result['battery'] *= 1 if options['pv_charge_discharge_positive'] else -1
+    if shared is not None:
+        # The central manager validates both meters; this is the common connection.
+        result['export'] = finite(shared['export'])
+        result['battery'] = finite(shared['battery'])
+        result['pv'] = finite(shared['pv'])
     if result['pv'] <= 50:
         raise ValueError('No PV production')
     if result['battery'] > 100:
@@ -98,12 +103,16 @@ def measurements(hass, options, now, *, unmonitored_test=False, allow_grid_grace
         result['available'] = min(result['pv'], result['export'] - result['battery']) - reserve
     else:
         result['available'] = result['export']
+    if shared is not None:
+        result['available'] = finite(shared['available'])
+        result['reserve_w'] = finite(shared['reserve_w'])
     if not unmonitored_test and result['temperature'] >= min(75, finite(options['pv_charge_max_c'])):
         raise ValueError('Buffer temperature limit reached')
     return result
 
 
 class BufferCharge:
+    pv_manager_api = 1
     def __init__(self, coordinator, store=None, clock=time.time):
         self.c = coordinator
         self.hass, self.entry = coordinator.hass, coordinator.entry
@@ -126,9 +135,36 @@ class BufferCharge:
         # Share the lock with all ordinary Set Default operations.
         self.lock = coordinator._write_lock
 
+    def manager_entry(self):
+        entries = getattr(self.hass, 'config_entries', None)
+        matches = [e for e in entries.async_entries('pv_buffer_control')
+                   if {**e.data, **e.options}.get('heat_pump_entry_id') == self.entry.entry_id] if entries else []
+        if len(matches) > 1:
+            raise ValueError('Multiple PV-Puffer managers configured')
+        return matches[0] if matches else None
+
+    def manager(self):
+        entry = self.manager_entry()
+        manager = self.hass.data.get('pv_buffer_control', {}).get(entry.entry_id) if entry else None
+        if entry and (not manager or not hasattr(manager, 'heat_pump')):
+            raise ValueError('PV-Puffer manager unavailable; independent charging inhibited')
+        return manager
+
     @property
     def options(self):
-        return {**DEFAULTS, **self.entry.options}
+        options = {**DEFAULTS, **self.entry.options}
+        entry = self.manager_entry()
+        if entry:
+            cfg = {**entry.data, **entry.options}
+            for source, target in (('heat_pump_start_w', 'pv_charge_start_w'),
+                                   ('heat_pump_max_c', 'pv_charge_max_c'),
+                                   ('heat_pump_hold_min', 'pv_charge_min_hold_min'),
+                                   ('heat_pump_dwell_s', 'pv_charge_dwell_s')):
+                if source in cfg:
+                    options[target] = cfg[source]
+            options['pv_charge_adaptive'] = True
+            options['pv_charge_auto'] = True
+        return options
 
     @property
     def signal(self):
@@ -198,8 +234,10 @@ class BufferCharge:
         options = self.options
         if (self.lease or {}).get('adaptive') or (not self.lease and options['pv_charge_adaptive'] and options['pv_charge_auto']):
             options['pv_charge_max_c'] = min(65, finite(options['pv_charge_max_c']))
+        manager = self.manager()
+        shared = manager.heat_pump.measurements() if manager else None
         return measurements(self.hass, options, self.clock(), unmonitored_test=testing,
-                            allow_grid_grace=self.grid_grace_active)
+                            allow_grid_grace=self.grid_grace_active, shared=shared)
 
     def point(self):
         points = [ident for ident, row in (self.c.data or {}).items() if is_buffer_offset(row)]
@@ -225,6 +263,7 @@ class BufferCharge:
             raise ValueError('Adaptive charging requires fresh total WP electrical power')
         # Never count battery/grid draw or more energy than the PV produces.
         reserve = self.options['pv_charge_battery_reserve_w'] if self.options['pv_charge_heat_pump_priority'] else 0
+        reserve = data.get('reserve_w', reserve)
         return min(max(0, data['pv'] - reserve), data['available'] + power)
 
     async def target_feedback(self):

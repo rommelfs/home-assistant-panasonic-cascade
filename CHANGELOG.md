@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.1 — Consumption scope and statistics plausibility
+
+- Honor the configured heat/cool display scope and DHW selection when calculating every electricity-consumption period. An unused cooling counter can no longer inflate heating consumption.
+- Reject negative, nonfinite and physically impossible Recorder changes, including 32-bit register sentinels. Invalid intervals remain unavailable rather than becoming zero or a fabricated corrected total. Existing statistics are not rewritten.
+- Keep the hourly sensor identity and five-minute queries, missing-source behavior and UTC-aware repeated-hour rollover checks.
+- Preserve the optional central PV Buffer manager interface and its common-connection balance, limits and fail-closed permission checks across updates.
+- Add scope, sentinel, all-period and central-manager regression tests to continuous validation.
+
 
 ## 0.18.5 — Persistent heating curve, quiet mode and hourly consumption
 
