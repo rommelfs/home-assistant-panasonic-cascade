@@ -19,7 +19,7 @@ Export and battery charging are subtracted only when positive in their respectiv
 
 ## Configuration
 
-When the installation already has PV/grid/battery source mappings in the PV-charge options, accounting reuses these mappings and sign conventions automatically. It does not require PV charging, experimental controls, a temperature sensor, sunlight, a battery reserve or a heating permission. It runs at night and while the charging automation is disabled.
+When the installation already has PV/grid/battery source mappings in the PV-charge options, accounting reuses these mappings and sign conventions automatically. It does not require PV charging, controller controls, a temperature sensor, sunlight, a battery reserve or a heating permission. It runs at night and while the charging automation is disabled.
 
 Under **Settings → Devices & services → Panasonic Cascade / Smart Edge → Configure**, use **Record WP electricity attribution to PV/grid/battery** to enable/disable it. Select **Configure electricity-source measurements** to choose independent PV, signed grid and signed battery power sensors, signs and measurement age (default 90 seconds). Independent `energy_*` settings take precedence over inherited `pv_charge_*` mappings and never change the charge automation. With no battery, an explicit valid zero-discharge/charge source is needed; a missing measurement is never assumed zero.
 

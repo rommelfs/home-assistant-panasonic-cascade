@@ -59,10 +59,10 @@
     "step": {
       "init": {
         "title": "Abfrage und Steuerung",
-        "description": "Nur der Puffer-Zonenversatz ist schreibbar. Set Default und Zielwertrückmeldung wurden an der Referenzanlage P-SMART EDGE v5.1 beobachtet; andere Anlagen/Firmware und dauerhafter Hochtemperaturbetrieb sind nicht bestätigt. Nicht hardwarebestätigte Zonen-, Betriebsart-, Warmwasser-, SG-Ready- und Heizkurvensteuerungen wurden entfernt. Zeitprogramme und manuelle Übersteuerungen können Vorrang haben. Bei ausgeschalteter Warmwasseraufbereitung werden reine Warmwasserwerte und Steuerungen ausgeblendet. Die Anlage selbst wird dadurch nicht umgestellt. Alarm-Push prüft aktive Alarme etwa alle 5 Sekunden. Auf dem iPhone erfolgt die Zustellung über die Companion App und Apples Pushdienst. Anschließend unter dem Gerät „Alarm-Push testen“ drücken. Falls kein Handy erscheint, zuerst die Companion App verbinden und Mitteilungen erlauben. Taktung wird aus der elektrischen Leistung geschätzt (ab der Schwelle an, darunter aus). Kurze Phasen zwischen Abfragen werden nicht erfasst.",
+        "description": "Unterstützt werden Puffer-Zonenversatz, Zone-1-Heizkurve und dauerhafte Flüsterwahl. Schreibbefehle werden geprüft und anhand frischer Reglerrückmeldungen bestätigt. Nicht bestätigte Zonen-, Betriebsart-, Warmwasser- und SG-Ready-Steuerungen bleiben gesperrt. Die Referenzanlage mit P-SMART EDGE v5.1 ist im täglichen Betrieb; andere Anlagen und Firmware sowie dauerhafter Hochtemperaturbetrieb sind nicht bestätigt. Zeitprogramme und manuelle Übersteuerungen können Vorrang haben. Bei ausgeschalteter Warmwasseraufbereitung werden reine Warmwasserwerte und Steuerungen ausgeblendet. Die Anlage selbst wird dadurch nicht umgestellt. Alarm-Push prüft aktive Alarme etwa alle 5 Sekunden. Auf dem iPhone erfolgt die Zustellung über die Companion App und Apples Pushdienst. Anschließend unter dem Gerät „Alarm-Push testen“ drücken. Falls kein Handy erscheint, zuerst die Companion App verbinden und Mitteilungen erlauben. Taktung wird aus der elektrischen Leistung geschätzt (ab der Schwelle an, darunter aus). Kurze Phasen zwischen Abfragen werden nicht erfasst.",
         "data": {
           "scan_interval": "Abfrageintervall (Sekunden)",
-          "enable_controls": "Puffersteuerungen aktivieren (experimentell)",
+          "enable_controls": "Reglersteuerungen aktivieren",
           "verify_ssl": "HTTPS-Zertifikat prüfen",
           "use_dhw": "Warmwasseraufbereitung verwenden",
           "alarm_notify_service": "Alarm-Push aufs Handy (iPhone: Apple Push / Companion App)",
@@ -103,7 +103,7 @@
           "pv_charge_restart_delay_min": "Sperrzeit vor erneutem automatischen Start",
           "pv_charge_grid_confirm_s": "Netzbezug bestätigen für",
           "pv_charge_grid_hard_limit_w": "Netzbezug sofort abbrechen über",
-          "pv_charge_adaptive": "Adaptive PV-Ladeziele bis 65 °C verwenden (experimentell, bis 31 Grad Versatz)"
+          "pv_charge_adaptive": "Adaptive PV-Ladeziele bis 65 °C verwenden (bis 31 Grad Versatz)"
         }
       },
       "energy_sources": {

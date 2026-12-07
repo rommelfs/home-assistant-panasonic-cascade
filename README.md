@@ -1,8 +1,8 @@
 # Panasonic Cascade / Smart Edge for Home Assistant
 
-Experimental custom integration for the local FIN/Haystack API used by the Panasonic Cascade Control web interface (`panCascadeControlExt`).
+Custom integration for the local FIN/Haystack API used by the Panasonic Cascade Control web interface (`panCascadeControlExt`). **In daily operation on a two-heat-pump reference installation.** Current versions are regular releases.
 
-The integration provides username/password authentication, project and installation selection, sensors, optional controls, dashboards, and alarm notifications. Version **0.11.0** adds opt-in temporary PV buffer charging with persisted restoration, measurement guards, optional automatic start and dashboard history. Fixed-offset mode remains 0–10 °C; its stop limit is not an absolute buffer target. Version **0.15.0** adds explicitly enabled adaptive automatic PV targets from 45 to 65 °C, using buffer offsets up to the reference-installation-tested 31 degrees. This exceeds advertised metadata and has no manufacturer approval; see the adaptive policy below. Automatic session recovery, the curve-loading fix and configurable 200 W cycling estimates remain available. Version **0.11.1** adds an explicitly selected manual hardware test without a buffer sensor, limited to five minutes and at most 2 °C additional offset; temperature cutoff is absent in this test. Version **0.12.0** adds optional heat-pump priority using PV power currently absorbed by battery charging, with a configurable battery reserve (default 1,000 W). This reactive offset policy cannot guarantee an exact battery charge rate. From **0.18.3**, ESPHome buffer sensors must use `force_update: true` and regular reports; temperature freshness uses Home Assistant state timestamps. Version **0.13.0** adds continuous automatic charging with renewal before expiry, a minimum request hold and a persisted automatic restart cooldown. These timers concern the heating request, not guaranteed compressor runtime. Automatic offset application and genuine temperature feedback have been observed on the reference installation; compressor operation and the new continuous-charge policy still require field verification.
+The integration provides username/password authentication and session recovery, project and installation selection, measurements, energy and runtime histories, dashboards, alarm notifications, and optional controller controls. Supported writes include the buffer-zone offset, Zone 1 heating-curve settings and persistent site quiet-mode selection, with fresh-read validation and controller feedback checks. PV buffer charging supports guarded, persisted offset restoration and an optional central PV Buffer manager interface. Adaptive buffer targets up to 65 °C use a reference-installation-tested offset beyond advertised metadata; see [setup and operating limits](docs/pv-buffer-charge.md). Compatibility and validation evidence are recorded [per installation](docs/tested-installations.md).
 
 Version **0.14.0** adds labelled, read-only PV/grid/battery attribution for all heat pumps, with current power, persistent kWh totals, local-calendar day/week/month/year counters and charts. This is an estimate from the household power mix, not direct provenance metering; battery origin is kept separate. See [electricity-source accounting](docs/electricity-sources.md).
 
@@ -24,7 +24,7 @@ See [tested installation and software versions](docs/tested-installations.md) fo
 
 1. In HACS, open **Custom repositories**.
 2. Add `https://github.com/rommelfs/home-assistant-panasonic-cascade` with category **Integration**.
-3. Download the integration. Enable prereleases in HACS if the desired version is not listed.
+3. Download the latest regular release of the integration.
 4. Restart Home Assistant.
 
 Inclusion in the default HACS catalog and hardware compatibility have not been confirmed.
@@ -127,13 +127,13 @@ Visibility options change the entity registry only. Existing dashboards are neve
 
 ## Optional buffer offset control
 
-Enable the buffer controls option in **Configure** to expose **Puffer · Zonenversatz (dauerhaft)**. Controls remain disabled by default. From 0.18.3, the only writable FIN model is the cascade buffer's `tBufferTank` (`_equip:buffer_point:tBufferTank`). A heat-pump temperature reading with the same leaf name is never writable.
+Enable the controller controls option in **Configure** to expose **Puffer · Zonenversatz (dauerhaft)** and the supported heating-curve and quiet-mode controls described below. Controls remain disabled by default. The writable buffer-offset model is the cascade buffer's `tBufferTank` (`_equip:buffer_point:tBufferTank`). A heat-pump temperature reading with the same leaf name is never writable.
 
 The reference P-SMART EDGE v5.1 installation has documented buffer-offset application and controller target feedback, including a brief adaptive probe up to a 31-degree offset and a calculated 65 °C buffer target. This confirms that specific Set Default path on that installation; it does not establish manufacturer approval, sustained high-temperature operation, or compatibility with other models/firmware. See [hardware evidence and limits](docs/tested-installations.md#what-has-and-has-not-been-verified).
 
 The persistent manual control remains within **0–10 degrees**, narrowed by live metadata, and sends `pointSetDef` with its °C unit. It checks fresh effective/default values and refuses active overrides or an unresolved PV charge lease. Schedules/manual overrides may take precedence. Temporary PV charging uses the same buffer point with its existing feedback, expiry and restoration guards.
 
-**Removed in 0.18.3:** SG Ready, domestic-hot-water enable/setpoint, quiet mode, buffer operating mode, Zone 1/2 switching, heating/cooling setpoints and heating-curve writes. These commands had automated protocol tests but no documented hardware confirmation. Their old control entities are disabled and hidden on upgrade; IDs and recorded history are retained. Sensor readings remain available. Change those settings in the controller's own interface.
+**Unsupported controls:** SG Ready, domestic-hot-water enable/setpoint, buffer operating mode, Zone 1/2 switching and general heating/cooling setpoints remain unavailable pending hardware confirmation. Their old control entities are disabled and hidden; IDs and recorded history are retained. Sensor readings remain available. Supported Zone 1 heating-curve writes and persistent site quiet-mode selection were restored in **0.18.5** with validation and feedback checks.
 
 ### Compact dashboard (0.16.0)
 
@@ -259,7 +259,7 @@ English release notes are maintained under [docs/releases](docs/releases/). [CHA
 
 ## Validation and limitations
 
-Version **0.18.3** is validated with the full Python regression suite, including:
+Version **0.19.2** is validated with **326 passing Python tests**, including:
 
 - Protocol parsing and authentication against a real local aiohttp test server.
 - The real Home Assistant **2026.10.0** configuration-flow classes with a simulated FIN backend.
@@ -271,7 +271,7 @@ Version **0.18.3** is validated with the full Python regression suite, including
 
 The bundled curve also has five Node.js tests for interpolation, preview/write separation, invalid values, error handling, and pending/read-only states, plus Chromium and WebKit interaction and responsive-layout checks in the [frontend workflow](.github/workflows/frontend.yml).
 
-The notification tests did not send messages to a real phone. Only the documented buffer-offset write/feedback path has hardware evidence. Other write controls have been removed; full authentication/session-renewal behavior and phone delivery still need installation-specific confirmation.
+The reference installation uses the integration in daily operation, with buffer-offset control, supported Zone 1 heating-curve settings and persistent quiet-mode selection. Live checks on **Home Assistant Core 2026.12.0** confirmed the configured heating-curve endpoints and controller feedback, site and per-unit quiet feedback, hourly through yearly consumption, and the optional central PV Buffer manager interface after restart. Automated tests use Core 2026.10.0. Other models/firmware, sustained operation at the highest adaptive buffer temperatures, and end-to-end phone notification delivery still require their own verification. Notification tests use a local test receiver rather than a real phone.
 
 Import and syntax checks were completed for all integration modules. Replay of the original two HAR files covered **192 grids / 308 rows** and **54 unique points**. The nine additional captures covered **3,675 grids / 7,362 rows** and **103 unique point records**. All **18 supplementary queries** were matched to captured responses. The large `defs()` query was excluded because it does not contain operating data.
 
