@@ -2,9 +2,34 @@
 import unittest
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from custom_components.panasonic_cascade.consumption import period_start, sum_changes
+from custom_components.panasonic_cascade.consumption import period_start, sum_changes, selected_counters
 
 class ConsumptionTest(unittest.TestCase):
+    def test_scope_heat_cool_both_and_dhw(self):
+        heat = 'heatModeEnergyConsumptionTotalMsb'
+        cool = 'coolModeHeatRecoveryModeEnergyConsumptionTotalMsb'
+        dhw = 'tankModeEnergyConsumptionMsb'
+        for mode, keys in [('heat', {heat}), ('cool', {cool}), ('both', {heat, cool})]:
+            for enabled in (False, True):
+                with self.subTest(mode=mode, dhw=enabled):
+                    self.assertEqual(selected_counters({'display_mode':mode, 'use_dhw':enabled}),
+                                     keys | ({dhw} if enabled else set()))
+        self.assertEqual(selected_counters({}), {heat, cool, dhw})
+
+    def test_register_sentinel_and_impossible_intervals_are_unavailable(self):
+        for value in (2**32-1, 2**32, 2401, float('inf'), float('nan'), -1, True):
+            with self.subTest(value=value):
+                self.assertIsNone(sum_changes({'wp':[{'change':value}]}, ['wp']))
+        for start,end,value in ((0,300,9), (0,0,1), (300,0,1), (0,86400000,1),
+                                (float('nan'),300,1), (0,float('inf'),1)):
+            self.assertIsNone(sum_changes({'wp':[{'start':start,'end':end,'change':value}]}, ['wp']))
+        self.assertIsNone(sum_changes({'wp':[{'change':9}]}, ['wp'], interval_seconds=300))
+
+    def test_realistic_five_minute_and_dst_day_changes_remain_valid(self):
+        for duration,value in ((300,1), (23*3600,110), (24*3600,130), (25*3600,140)):
+            self.assertEqual(sum_changes({'wp':[{'start':0,'end':duration,'change':value}]}, ['wp']),value)
+        self.assertIsNone(sum_changes({'wp':[{'change':2}, {'change':2**32-1}]}, ['wp']))
+
     def test_same_counter_changes_as_daily_chart_not_partial_source_integral(self):
         self.assertEqual(sum_changes({'wp1':[{'change':18}],'wp2':[{'change':20}]},['wp1','wp2']),38)
         # Reset handling is already performed by Recorder's cumulative sum/change.
@@ -37,6 +62,41 @@ class ReconciliationTemplateTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('35.23',rendered)
 
 class ConsumptionHATest(unittest.IsolatedAsyncioTestCase):
+    async def test_configured_scope_and_bad_statistics_for_every_period(self):
+        from unittest.mock import Mock, AsyncMock, patch
+        from types import SimpleNamespace as S
+        from homeassistant.core import HomeAssistant
+        from homeassistant.helpers.recorder import DATA_INSTANCE
+        from custom_components.panasonic_cascade import consumption as module
+        hass = HomeAssistant('/tmp')
+        c = S(entry=S(unique_id='install', options={'display_mode':'heat','use_dhw':False}), data={
+            'heat1':{'heatPumpModelId':'x:heatModeEnergyConsumptionTotalMsb'},
+            'heat2':{'heatPumpModelId':'x:heatModeEnergyConsumptionTotalMsb'},
+            'cool':{'heatPumpModelId':'x:coolModeHeatRecoveryModeEnergyConsumptionTotalMsb'},
+            'dhw':{'heatPumpModelId':'x:tankModeEnergyConsumptionMsb'}})
+        registry = Mock()
+        registry.async_get_entity_id.side_effect = lambda domain,platform,uid:'sensor.'+uid.split('|')[1]
+        records = {f'sensor.{key}':[{'change':value,'start':0,'end':86400}]
+                   for key,value in [('heat1',10),('heat2',12),('cool',2**32-1),('dhw',99)]}
+        recorder = S(async_db_ready=None,entity_filter=None,async_add_executor_job=AsyncMock(return_value=records))
+        hass.data[DATA_INSTANCE] = recorder
+        with patch.object(module.er,'async_get',return_value=registry), patch.object(module,'get_instance',return_value=recorder):
+            for period in ('hour','day','week','month','year'):
+                sensor = module.ConsumptionSensor(c,period);sensor.hass=hass
+                await sensor.async_update()
+                self.assertEqual(sensor.native_value,22,period)
+                self.assertEqual(sensor.extra_state_attributes['source_entities'],['sensor.heat1','sensor.heat2'])
+                self.assertTrue(sensor.extra_state_attributes['statistics_valid'])
+                self.assertEqual(recorder.async_add_executor_job.call_args.args[0].args[3],{'sensor.heat1','sensor.heat2'})
+            c.entry.options['display_mode'] = 'both'
+            await sensor.async_update()
+            self.assertFalse(sensor.available)
+            self.assertFalse(sensor.extra_state_attributes['statistics_valid'])
+            c.entry.options.update(display_mode='heat',use_dhw=True)
+            await sensor.async_update()
+            self.assertEqual(sensor.native_value,121)
+        await hass.async_stop()
+
     async def test_sensor_queries_own_electrical_counters_and_ignores_source_gaps(self):
         from unittest.mock import Mock, AsyncMock, patch
         from types import SimpleNamespace
