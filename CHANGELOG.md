@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.2 — Reject unavailable raw energy registers
+
+- Restore rejection of the Panasonic UInt32 unavailable marker (4294967295) for raw Wh/kWh readings before Recorder can interpret it as a TOTAL_INCREASING increment.
+- Keep legitimate readings, non-energy points and the consumption-sum plausibility checks unchanged. Existing statistics are not rewritten.
+- Test both unit encodings, recovery after the marker, and existing quality/temperature guards in continuous validation.
+
 ## 0.19.1 — Consumption scope and statistics plausibility
 
 - Honor the configured heat/cool display scope and DHW selection when calculating every electricity-consumption period. An unused cooling counter can no longer inflate heating consumption.
