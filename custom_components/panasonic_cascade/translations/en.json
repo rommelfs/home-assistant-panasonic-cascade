@@ -59,10 +59,10 @@
     "step": {
       "init": {
         "title": "Polling and controls",
-        "description": "Only the buffer offset is writable. Set Default application and target feedback were observed on the P-SMART EDGE v5.1 reference installation; other installations/firmware and sustained high-temperature operation are unverified. Zone, mode, domestic-hot-water, SG Ready and heating-curve controls without hardware confirmation have been removed. Schedules and manual overrides may take precedence. Disable domestic hot water to hide its sensors and controls. This does not change controller operation. Alarm push checks active alarms about every 5 seconds. On iPhone, delivery uses the Companion App and Apple push. Then press the device button \"Alarm-Push testen\". If no phone appears, first connect the Companion App and allow notifications. Cycling is estimated from electrical power (at/above threshold on, below off). Short phases between polls are not captured.",
+        "description": "Supported controls include the buffer-zone offset, Zone 1 heating curve and persistent quiet-mode selection. Writes are validated and checked against fresh controller feedback. Unverified zone, operating-mode, domestic-hot-water and SG Ready controls remain unavailable. The P-SMART EDGE v5.1 reference installation is in daily operation; other installations/firmware and sustained high-temperature operation remain unverified. Schedules and manual overrides may take precedence. Disable domestic hot water to hide its sensors and controls. This does not change controller operation. Alarm push checks active alarms about every 5 seconds. On iPhone, delivery uses the Companion App and Apple push. Then press the device button \"Alarm-Push testen\". If no phone appears, first connect the Companion App and allow notifications. Cycling is estimated from electrical power (at/above threshold on, below off). Short phases between polls are not captured.",
         "data": {
           "scan_interval": "Polling interval (seconds)",
-          "enable_controls": "Enable buffer controls (experimental)",
+          "enable_controls": "Enable controller controls",
           "verify_ssl": "Verify HTTPS certificate",
           "use_dhw": "Use domestic hot water",
           "alarm_notify_service": "Alarm push destination (iPhone: Apple Push / Companion App)",
@@ -103,7 +103,7 @@
           "pv_charge_restart_delay_min": "Cooldown before another automatic start",
           "pv_charge_grid_confirm_s": "Confirm sustained grid import for",
           "pv_charge_grid_hard_limit_w": "Stop immediately above grid import",
-          "pv_charge_adaptive": "Use adaptive PV targets up to 65 °C (experimental, up to 31-degree offset)"
+          "pv_charge_adaptive": "Use adaptive PV targets up to 65 °C (up to 31-degree offset)"
         }
       },
       "energy_sources": {
@@ -123,7 +123,7 @@
     },
     "error": {
       "notification_target_unavailable": "The selected phone is not available as a notification target. Connect the Companion App or disable alarm push.",
-      "pv_charge_not_confirmed": "Enable experimental controls and confirm the verified prerequisites.",
+      "pv_charge_not_confirmed": "Enable controller controls and confirm the verified prerequisites.",
       "pv_charge_missing_sources": "Select all three power sources and, for normal charging, the actual buffer temperature.",
       "pv_charge_thresholds": "The start threshold must exceed the stop threshold.",
       "pv_charge_test_manual_only": "Sensorless charge tests do not allow automatic start.",

@@ -25,7 +25,7 @@ The configurable **buffer temperature stop limit** is capped at **75 °C** in fi
 ## Configure
 
 1. Update through HACS and restart Home Assistant.
-2. Open **Settings → Devices & services → Panasonic Cascade / Smart Edge → Configure**. Enable experimental controls, select **Configure temporary PV buffer charging**, and submit.
+2. Open **Settings → Devices & services → Panasonic Cascade / Smart Edge → Configure**. Enable controller controls, select **Configure temporary PV buffer charging**, and submit.
 3. Select four actual measurement sources: signed grid export/import, signed battery discharge/charge, PV production, and the buffer temperature at the hottest monitored point. Power sources must provide W or kW; the temperature source must provide °C.
 4. Set the sign conventions explicitly. Positive grid values can mean either export or import depending on the source. Similarly, configure whether positive battery values mean discharge. Do not infer PV surplus from an unverified power sensor or from battery-supported inverter output.
 5. Set start/stop export thresholds, stable-export time, maximum measurement age, temporary offset, manual duration/automatic charge-block length, and temperature stop limit. Defaults: start 1500 W, stop below 500 W, stable export 120 s, age 60 s, offset 5 °C, duration 30 minutes, temperature stop limit 75 °C. In fixed/manual mode a raised offset must be greater than the current offset and remain within the live controller bounds. Adaptive mode requires an explicit additional opt-in and a 40–65 °C stop ceiling.
@@ -68,7 +68,7 @@ Status attributes expose the configured tolerance/hard limit and remaining confi
 
 For a supervised commissioning test before a buffer sensor is installed, explicitly select **Charge test WITHOUT buffer sensor** in the PV options. This is a real heat-pump command, not a simulation. Leave the temperature source empty; no artificial temperature is generated. The temperature cutoff is unavailable in this mode, even if a temperature source remains selected. Normal charging still requires a valid actual buffer temperature.
 
-- Enable experimental controls and temporary PV charging, select the test checkbox and confirm the available power readings, signs and mixing circuit. Keep **automatic start off**; the form rejects automatic operation with this test.
+- Enable controller controls and temporary PV charging, select the test checkbox and confirm the available power readings, signs and mixing circuit. Keep **automatic start off**; the form rejects automatic operation with this test.
 - Start manually with the ordinary charge button or action, only while supervising the installation. Stable PV export, fresh signed grid/battery/PV measurements, no grid import or significant battery discharge, heating mode and writable controller feedback remain required.
 - A test raises the original offset by **at most 2 °C**, respecting the live upper bound and the overall 10 °C limit. The ordinary offset setting/action argument is not applied in this mode. The duration is the requested/configured duration capped at **five minutes**. Repeated/overlapping starts cannot extend a running test.
 - The original default is stored before writing and restored on stop, guard failure, expiry or restart/reload. Restoration failures remain pending and retry on reconnect. HA/network downtime can delay restoration beyond five minutes; this is not a controller-side timeout.
@@ -113,7 +113,7 @@ Dashboard updates require an explicit admin action and save a backup first. For 
 
 Before the first device write, the integration stores the point identity, original nonzero-or-zero default, temporary default, absolute expiry and an applying state in HA storage. It confirms the effective temporary offset after writing. An ambiguous write is not blindly replayed; the integration reads the point and requests restoration instead.
 
-Stopping, expiry, loss of surplus/feedback, or disabling charging requests restoration of the recorded original default. Restart/reload restores any stored lease before considering a new charge, even if its original deadline has not expired. Failed restoration stays pending and is retried when communication returns. Turning off the experimental-controls option does not discard an already-owned restoration obligation.
+Stopping, expiry, loss of surplus/feedback, or disabling charging requests restoration of the recorded original default. Restart/reload restores any stored lease before considering a new charge, even if its original deadline has not expired. Failed restoration stays pending and is retried when communication returns. Turning off the controller-controls option does not discard an already-owned restoration obligation.
 
 Restoration compares the fresh default against the value owned by the lease. If an operator changed the default independently, the integration preserves that change, records a conflict and creates a persistent HA notification. After checking the controller, use `panasonic_cascade.acknowledge_buffer_charge_conflict` with `entry_id` to clear the conflict without writing to the controller. If a higher-priority schedule/override is active, restoring only the original **default** leaves that higher-priority setting untouched and prevents a latent raised default from activating later.
 
@@ -145,7 +145,7 @@ Use your existing sensor platform and wiring; the Dallas example is illustrative
 
 Enable **Use adaptive PV targets up to 65 °C** in the PV options, with automatic charging, verified source mappings and a real buffer probe. This setting is disabled by default. Manual actions and sensorless tests retain their original fixed-offset limits. Set a suitable temperature stop ceiling no higher than 65 °C; never treat the buffer vessel rating as the limit for the connected heating circuit.
 
-The controller advertises a 10-degree maximum offset. An authorized brief reference-installation probe nevertheless confirmed offsets up to 31 degrees, with a 34 °C zone demand and calculated buffer targets up to 65 °C. Adaptive mode deliberately exceeds that metadata, only for this isolated buffer point and the verified metadata profile. This is experimental and does not constitute manufacturer approval or a sustained high-temperature operating test.
+The controller advertises a 10-degree maximum offset. An authorized brief reference-installation probe nevertheless confirmed offsets up to 31 degrees, with a 34 °C zone demand and calculated buffer targets up to 65 °C. Adaptive mode deliberately exceeds that metadata, only for this isolated buffer point and the verified metadata profile. These reference-installation results do not constitute manufacturer approval or a sustained high-temperature operating test.
 
 | Buffer target | Required PV budget after battery reserve, including existing WP consumption |
 | --- | --- |
