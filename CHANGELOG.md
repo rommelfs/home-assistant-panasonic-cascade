@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.3 — Daily-operation status and current control descriptions
+
+- Describe the integration's daily operation on the reference installation and current versions as regular releases.
+- Update German/English controller-control labels and remove the outdated Experimental designation. Correct the documentation and setup text for supported heating-curve and persistent quiet controls.
+- Retain concrete hardware/firmware and adaptive-temperature limits. Historical prerelease notes remain unchanged.
+- Preserve the raw UInt32 energy-counter guard, consumption plausibility checks, heating-curve validation/readback, persistent quiet selection, hourly/DST handling and central PV Buffer manager interface. Controller behavior and defaults are unchanged.
+
 ## 0.19.2 — Reject unavailable raw energy registers
 
 - Restore rejection of the Panasonic UInt32 unavailable marker (4294967295) for raw Wh/kWh readings before Recorder can interpret it as a TOTAL_INCREASING increment.
