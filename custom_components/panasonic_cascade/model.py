@@ -203,6 +203,10 @@ def state(row):
     if row.get("curStatus") not in (None, "ok"):
         return None
     raw = row.get("curVal")
+    # Panasonic's UInt32 unavailable marker must never enter Recorder as energy.
+    # TOTAL_INCREASING would retain its 4.29-billion jump after recovery.
+    if unit(row) in ("Wh", "kWh") and isinstance(raw, Number) and raw.value == 0xFFFFFFFF:
+        return None
     if invalid_temperature(row):
         return None
     result = value(raw)
